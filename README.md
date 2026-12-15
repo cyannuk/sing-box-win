@@ -152,3 +152,20 @@ make test     # unit-тесты импорта, генерации профил�
 | `sys` | single instance, UAC, автозапуск (`HKCU\Run` или Планировщик), shell |
 | `app` | окно журнала, значок в трее, меню, импорт |
 | `icon` | иконки рисуются кодом; `cmd/genres` собирает `.syso` с манифестом и иконкой |
+
+## Лицензия
+
+Copyright © 2026 Constantine Y
+
+Это свободная программа: её можно распространять и изменять на условиях [GNU General Public License](LICENSE) версии 3 или (по вашему выбору) любой более поздней версии, опубликованной Free Software Foundation (`GPL-3.0-or-later`). Программа распространяется без каких-либо гарантий.
+
+Ядро [sing-box](https://github.com/SagerNet/sing-box) / [sing-box-lx](https://github.com/Leadaxe/sing-box-lx) встроено в exe как библиотека и тоже распространяется по GPL-3.0-or-later. Его лицензия содержит дополнительное условие: производные работы не могут использовать название sing-box или подразумевать связь с ним без согласия автора.
+
+Сторонние компоненты, входящие в exe:
+
+| Компонент | Лицензия |
+|---|---|
+| [sing-box](https://github.com/SagerNet/sing-box), [sing-box-lx](https://github.com/Leadaxe/sing-box-lx) и его форк-сабмодули | GPL-3.0-or-later; сабмодули — лицензии их upstream-проектов |
+| [windigo](https://github.com/rodrigocfd/windigo) | MIT |
+| [winres](https://github.com/tc-hib/winres) (только при сборке) | 0BSD |
+| [Wintun](https://www.wintun.net/) (`wintun.dll`, встроен в sing-tun) | Prebuilt Binaries License |
