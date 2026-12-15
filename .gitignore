@@ -1,0 +1,4 @@
+dist/
+*.syso
+*.db
+*.exe

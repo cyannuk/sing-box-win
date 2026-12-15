@@ -1,0 +1,463 @@
+//go:build windows
+
+// Package app is the tray user interface.
+package app
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/rodrigocfd/windigo/co"
+	"github.com/rodrigocfd/windigo/ui"
+	"github.com/rodrigocfd/windigo/win"
+
+	"sing-box-win/core"
+	"sing-box-win/icon"
+	"sing-box-win/importer"
+	"sing-box-win/profile"
+	"sing-box-win/sys"
+)
+
+const (
+	ClassName    = "sing-box-win.main"
+	ActivateName = "sing-box-win.activate"
+	title        = "sing-box-win"
+
+	wmRunQueued = co.WM_APP + 2
+)
+
+// Options are the command line decisions passed from main.
+type Options struct {
+	StartProfile string // --start: start this profile right away
+}
+
+type App struct {
+	opts     Options
+	store    *profile.Store
+	settings profile.Settings
+	logs     *core.LogBuffer
+	runner   *core.Runner
+
+	wnd  *ui.Main
+	log  *logView
+	tray *tray
+
+	taskbarCreated co.WM
+	activateMsg    co.WM
+
+	queueMu sync.Mutex
+	queue   []func()
+
+	state       core.State
+	profile     string
+	lastError   error
+	exiting     bool
+	relaunching bool
+}
+
+func New(store *profile.Store, opts Options) *App {
+	logs := core.NewLogBuffer(5000)
+	a := &App{
+		opts:     opts,
+		store:    store,
+		settings: store.LoadSettings(),
+		logs:     logs,
+		runner:   core.NewRunner(logs),
+	}
+	a.taskbarCreated, _ = win.RegisterWindowMessage("TaskbarCreated")
+	a.activateMsg, _ = win.RegisterWindowMessage(ActivateName)
+
+	// The main window is the (initially hidden) log window; it also owns the
+	// tray icon and receives its callbacks.
+	a.wnd = ui.NewMain(
+		ui.OptsMain().
+			ClassName(ClassName).
+			Title(title + " — журнал").
+			Size(ui.Dpi(760, 420)).
+			Style(co.WS_CAPTION | co.WS_SYSMENU | co.WS_CLIPCHILDREN | co.WS_BORDER |
+				co.WS_MINIMIZEBOX | co.WS_MAXIMIZEBOX | co.WS_SIZEBOX).
+			CmdShow(co.SW_HIDE).
+			Center(true),
+	)
+	a.log = newLogView(a.wnd, logs)
+	a.events()
+	a.runner.OnState(func(state core.State, profile string, err error) {
+		a.post(func() { a.onState(state, profile, err) })
+	})
+	return a
+}
+
+// Run blocks in the message loop until the application exits.
+func (a *App) Run() int {
+	return a.wnd.RunAsMain()
+}
+
+// post runs fn on the UI thread asynchronously. windigo's UiThread is
+// synchronous (SendMessage); using it from core callbacks while the UI
+// thread waits on the core would deadlock.
+func (a *App) post(fn func()) {
+	a.queueMu.Lock()
+	a.queue = append(a.queue, fn)
+	a.queueMu.Unlock()
+	_ = a.wnd.Hwnd().PostMessage(wmRunQueued, 0, 0)
+}
+
+func (a *App) runQueued() {
+	a.queueMu.Lock()
+	queue := a.queue
+	a.queue = nil
+	a.queueMu.Unlock()
+	for _, fn := range queue {
+		fn()
+	}
+}
+
+func (a *App) events() {
+	on := a.wnd.On()
+	on.WmCreate(func(_ ui.WmCreate) int {
+		hWnd := a.wnd.Hwnd()
+		allowMessage(hWnd, a.taskbarCreated)
+		allowMessage(hWnd, a.activateMsg)
+		a.tray = newTray(hWnd)
+		a.updateTray()
+		a.log.created()
+		a.post(a.startup)
+		return 0
+	})
+	on.Wm(wmRunQueued, func(_ ui.Wm) uintptr {
+		a.runQueued()
+		return 0
+	})
+	on.Wm(wmTrayCallback, func(p ui.Wm) uintptr {
+		switch co.WM(uint32(p.LParam) & 0xffff) {
+		case co.WM_LBUTTONUP, co.WM_RBUTTONUP:
+			a.showMenu()
+		}
+		return 0
+	})
+	if a.taskbarCreated != 0 {
+		on.Wm(a.taskbarCreated, func(_ ui.Wm) uintptr {
+			if a.tray != nil && !a.exiting {
+				a.tray.Add()
+			}
+			return 0
+		})
+	}
+	if a.activateMsg != 0 {
+		on.Wm(a.activateMsg, func(_ ui.Wm) uintptr {
+			a.tray.Notify(title, "Приложение уже запущено — меню в области уведомлений.", false)
+			return 0
+		})
+	}
+	on.WmClose(func() { a.log.hide() }) // closing the log window only hides it
+	on.WmEndSession(func(p ui.WmEndSession) {
+		if p.IsSessionBeingEnded() {
+			// Callbacks only post, so a synchronous stop cannot deadlock.
+			a.runner.Stop()
+			a.tray.Remove()
+		}
+	})
+	on.WmDestroy(func() {
+		if a.tray != nil {
+			a.tray.Destroy()
+		}
+	})
+	a.log.events()
+}
+
+// startup runs once the window exists.
+func (a *App) startup() {
+	names, _ := a.store.List()
+	switch {
+	case a.opts.StartProfile != "":
+		a.startProfile(a.opts.StartProfile)
+	case a.settings.StartOnLaunch && a.settings.LastProfile != "":
+		a.startProfile(a.settings.LastProfile)
+	case len(names) == 0:
+		a.tray.Notify(title, "Профилей пока нет. Скопируйте ссылку vless:// или ssh://, либо содержимое WireGuard .conf и выберите «Импорт из буфера обмена».", false)
+	}
+}
+
+// --- state -------------------------------------------------------------------
+
+func (a *App) onState(state core.State, profile string, err error) {
+	a.state, a.profile = state, profile
+	if err != nil {
+		a.lastError = err
+		a.tray.Notify("Не удалось запустить «"+profile+"»", err.Error(), true)
+	} else if state == core.StateStarting || state == core.StateRunning {
+		a.lastError = nil
+	}
+	a.updateTray()
+	if a.exiting {
+		switch state {
+		case core.StateRunning: // exit was requested while the core was starting
+			go a.runner.Stop()
+		case core.StateStopped:
+			a.wnd.Hwnd().DestroyWindow()
+		}
+	}
+}
+
+func (a *App) updateTray() {
+	if a.tray == nil {
+		return
+	}
+	kind, tip := icon.Stopped, title+": остановлен"
+	switch a.state {
+	case core.StateStarting:
+		kind, tip = icon.Starting, title+": запуск «"+a.profile+"»…"
+	case core.StateStopping:
+		kind, tip = icon.Starting, title+": остановка…"
+	case core.StateRunning:
+		kind, tip = icon.Running, title+": «"+a.profile+"»"
+		if sys.IsElevated() {
+			tip += " (администратор)"
+		}
+	default:
+		if a.lastError != nil {
+			kind, tip = icon.Failed, title+": ошибка — "+a.lastError.Error()
+		}
+	}
+	a.tray.Set(kind, tip)
+}
+
+func (a *App) busy() bool {
+	return a.state == core.StateStarting || a.state == core.StateStopping || a.exiting || a.relaunching
+}
+
+// --- actions -----------------------------------------------------------------
+
+func (a *App) startProfile(name string) {
+	if a.busy() {
+		return
+	}
+	content, err := a.store.Load(name)
+	if err != nil {
+		a.fail(name, fmt.Errorf("профиль не найден: %w", err))
+		return
+	}
+	content, warnings, err := a.store.Prepare(content)
+	if err != nil {
+		a.fail(name, err)
+		return
+	}
+	for _, warning := range warnings {
+		a.logs.Append("[app] " + name + ": " + warning)
+	}
+	options, err := core.Parse(content)
+	if err != nil {
+		a.fail(name, err)
+		return
+	}
+	a.settings.LastProfile = name
+	a.saveSettings()
+	if core.HasTun(options) && !sys.IsElevated() {
+		a.relaunchElevated(name)
+		return
+	}
+	a.logs.Append("[app] starting profile " + name)
+	go a.runner.Start(name, options)
+}
+
+func (a *App) fail(name string, err error) {
+	a.lastError = err
+	a.logs.Append("[app] " + name + ": " + err.Error())
+	a.tray.Notify("Профиль «"+name+"»", err.Error(), true)
+	a.updateTray()
+}
+
+// relaunchElevated replaces this process with an elevated one that starts
+// the TUN profile. The new instance waits for our single-instance mutex.
+func (a *App) relaunchElevated(name string) {
+	a.relaunching = true
+	go func() {
+		a.runner.Stop() // frees ports the new instance will bind
+		a.post(func() {
+			err := sys.RelaunchElevated("--elevated", "--data", a.store.Dir,
+				"--user-home", a.store.SSH.Home, "--user-name", a.store.SSH.User, "--start", name)
+			if err == nil {
+				a.tray.Remove()
+				a.wnd.Hwnd().DestroyWindow()
+				return
+			}
+			a.relaunching = false
+			if errors.Is(err, sys.ErrCancelled) {
+				err = errors.New("для TUN нужны права администратора, запрос UAC отклонён")
+			}
+			a.fail(name, err)
+		})
+	}()
+}
+
+func (a *App) toggle() {
+	switch a.state {
+	case core.StateRunning:
+		go a.runner.Stop()
+	case core.StateStopped:
+		if a.settings.LastProfile == "" {
+			a.tray.Notify(title, "Сначала выберите или импортируйте профиль.", false)
+			return
+		}
+		a.startProfile(a.settings.LastProfile)
+	}
+}
+
+// restart re-reads the running profile (with its $include fragments and
+// ssh_config) and starts it again; Runner.Start stops the old instance first.
+func (a *App) restart() {
+	if a.state != core.StateRunning || a.busy() {
+		return
+	}
+	a.logs.Append("[app] restarting profile " + a.profile)
+	a.startProfile(a.profile)
+}
+
+func (a *App) exit() {
+	if a.exiting {
+		return
+	}
+	a.exiting = true
+	a.log.hide()
+	a.tray.Remove()
+	if a.state == core.StateStopped {
+		a.wnd.Hwnd().DestroyWindow()
+		return
+	}
+	go a.runner.Stop() // onState(StateStopped) destroys the window
+}
+
+func (a *App) saveSettings() {
+	if err := a.store.SaveSettings(a.settings); err != nil {
+		a.logs.Append("[app] save settings: " + err.Error())
+	}
+}
+
+func (a *App) showLogs() {
+	a.log.show()
+}
+
+func (a *App) editProfile(name string) {
+	path := filepath.Join(a.store.ProfilesDir(), name+".json")
+	cmd := exec.Command("notepad.exe", path)
+	if err := cmd.Start(); err != nil {
+		a.tray.Notify(title, err.Error(), true)
+		return
+	}
+	go cmd.Wait()
+}
+
+func (a *App) toggleAutostart() {
+	if err := sys.SetAutostart(!sys.AutostartEnabled()); err != nil {
+		a.tray.Notify("Автозапуск", err.Error(), true)
+	}
+}
+
+// --- import ------------------------------------------------------------------
+
+func (a *App) importClipboard() {
+	text, err := a.readClipboard()
+	if err != nil {
+		a.tray.Notify("Импорт", "Буфер обмена не содержит текста.", true)
+		return
+	}
+	a.importText(text, "imported")
+}
+
+func (a *App) readClipboard() (string, error) {
+	clip, err := win.OpenClipboard(a.wnd.Hwnd())
+	if err != nil {
+		return "", err
+	}
+	defer clip.CloseClipboard()
+	data, err := clip.GetClipboardData(co.CF_UNICODETEXT)
+	if err != nil {
+		return "", err
+	}
+	return decodeUTF16Bytes(data), nil
+}
+
+func (a *App) importFile() {
+	path, ok := openFileDialog(a.wnd.Hwnd())
+	if !ok {
+		return
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		a.tray.Notify("Импорт", err.Error(), true)
+		return
+	}
+	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	a.importText(string(content), name)
+}
+
+// importText stores every recognized node (or a full JSON profile) as a
+// profile. fallbackName names full profiles and .conf files.
+func (a *App) importText(text, fallbackName string) {
+	result, err := importer.Parse(text)
+	if err != nil {
+		a.tray.Notify("Импорт не удался", err.Error(), true)
+		return
+	}
+	type pending struct {
+		name    string
+		content []byte
+	}
+	var profiles []pending
+	if result.Profile != nil {
+		resolved, _, err := a.store.Prepare(result.Profile)
+		if err == nil {
+			_, err = core.Parse(resolved)
+		}
+		if err != nil {
+			a.tray.Notify("Профиль не принят", err.Error(), true)
+			return
+		}
+		profiles = append(profiles, pending{fallbackName, result.Profile})
+	}
+	for _, node := range result.Nodes {
+		content, err := importer.BuildProfile(node, a.settings.ImportWithTun)
+		if err == nil {
+			_, err = core.Parse(content)
+		}
+		if err != nil {
+			result.Skipped = append(result.Skipped, node.Name+": "+err.Error())
+			continue
+		}
+		name := node.Name
+		if node.Endpoint && fallbackName != "imported" {
+			name = fallbackName // a .conf file is better known by its file name
+		}
+		profiles = append(profiles, pending{name, content})
+	}
+	var saved []string
+	for _, p := range profiles {
+		name, err := a.store.Create(p.name, p.content)
+		if err != nil {
+			result.Skipped = append(result.Skipped, p.name+": "+err.Error())
+			continue
+		}
+		saved = append(saved, name)
+	}
+	for _, skipped := range result.Skipped {
+		a.logs.Append("[app] import skipped: " + skipped)
+	}
+	if len(saved) == 0 {
+		a.tray.Notify("Импорт не удался", strings.Join(result.Skipped, "\n"), true)
+		return
+	}
+	if a.state == core.StateStopped {
+		a.settings.LastProfile = saved[0]
+		a.saveSettings()
+	}
+	message := "Добавлено: " + strings.Join(saved, ", ")
+	if len(result.Skipped) > 0 {
+		message += fmt.Sprintf("\nПропущено: %d (подробности в журнале)", len(result.Skipped))
+	}
+	a.tray.Notify("Импорт", message, len(result.Skipped) > 0)
+}

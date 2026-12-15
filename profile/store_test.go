@@ -1,0 +1,62 @@
+package profile
+
+import (
+	"os"
+	"reflect"
+	"testing"
+)
+
+func TestStore(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.Create(`a/b:c`, []byte("{}"))
+	if err != nil || first != "a_b_c" {
+		t.Fatalf("%q %v", first, err)
+	}
+	second, _ := store.Create(`a/b:c`, []byte("{}"))
+	if second != "a_b_c (2)" {
+		t.Fatalf("%q", second)
+	}
+	names, _ := store.List()
+	if !reflect.DeepEqual(names, []string{"a_b_c", "a_b_c (2)"}) {
+		t.Fatalf("%v", names)
+	}
+	if _, err := store.Load("../x"); err == nil {
+		t.Fatal("path traversal accepted")
+	}
+	if settings := store.LoadSettings(); !settings.ImportWithTun {
+		t.Fatal("ImportWithTun must default to true")
+	}
+	if err := store.SaveSettings(Settings{LastProfile: "a_b_c"}); err != nil {
+		t.Fatal(err)
+	}
+	if settings := store.LoadSettings(); settings.LastProfile != "a_b_c" || settings.ImportWithTun {
+		t.Fatalf("%+v", settings)
+	}
+	if _, err := os.Stat(store.ProfilesDir()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoadResolved(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(store.Dir+"/parts", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.Dir+"/parts/out.json", []byte(`[{"type":"direct","tag":"d"}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	name, _ := store.Create("p", []byte(`{"outbounds":[{"$include":"parts/out.json"}]}`))
+	content, err := store.LoadResolved(name)
+	if err != nil || string(content) != `{"outbounds":[{"type":"direct","tag":"d"}]}` {
+		t.Fatalf("%s %v", content, err)
+	}
+	if names, _ := store.List(); len(names) != 1 {
+		t.Fatalf("fragments must not be listed as profiles: %v", names)
+	}
+}
