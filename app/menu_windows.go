@@ -98,9 +98,9 @@ func (a *App) showMenu() {
 	appendMenu(menu, mfString, cmdExit, "Выход")
 
 	hWnd := a.wnd.Hwnd()
-	pos, _ := win.GetCursorPos()
+	x, y, align := menuPosition(hWnd)
 	hWnd.SetForegroundWindow() // otherwise the menu does not close on outside clicks
-	cmd, _ := menu.TrackPopupMenu(co.TPM_RETURNCMD|co.TPM_NONOTIFY|co.TPM_RIGHTBUTTON, int(pos.X), int(pos.Y), hWnd)
+	cmd, _ := menu.TrackPopupMenu(co.TPM_RETURNCMD|co.TPM_NONOTIFY|co.TPM_RIGHTBUTTON|align, x, y, hWnd)
 	_ = hWnd.PostMessage(co.WM_NULL, 0, 0)
 	a.command(cmd, names)
 }
@@ -146,5 +146,33 @@ func (a *App) command(cmd int, names []string) {
 		a.saveSettings()
 	case cmd == cmdExit:
 		a.exit()
+	}
+}
+
+// menuGap separates the tray menu from the taskbar, in 96-DPI pixels.
+const menuGap = 8
+
+// menuPosition places the tray menu next to the cursor but clear of the
+// taskbar: when the click is on a taskbar at the bottom (top) of the monitor,
+// the menu ends (starts) menuGap above (below) the taskbar edge.
+func menuPosition(hWnd win.HWND) (x, y int, align co.TPM) {
+	pos, _ := win.GetCursorPos()
+	x, y = int(pos.X), int(pos.Y)
+	info, err := win.MonitorFromPoint(pos, co.MONITOR_DEFAULTTONEAREST).GetMonitorInfo()
+	if err != nil {
+		return x, y, co.TPM_TOPALIGN
+	}
+	gap := menuGap
+	if dpi := hWnd.GetDpiForWindow(); dpi > 0 {
+		gap = menuGap * dpi / 96
+	}
+	work := info.RcWork
+	switch {
+	case pos.Y >= work.Bottom:
+		return x, int(work.Bottom) - gap, co.TPM_BOTTOMALIGN
+	case pos.Y < work.Top:
+		return x, int(work.Top) + gap, co.TPM_TOPALIGN
+	default: // taskbar on the left or right
+		return x, y - gap, co.TPM_BOTTOMALIGN
 	}
 }
