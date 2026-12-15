@@ -1,22 +1,24 @@
-module sing-box-win
+module github.com/cyannuk/sing-box-win
 
 go 1.26.0
 
 require github.com/sagernet/sing-box v0.0.0
 
-// The core is the local sing-box-lx checkout. Go ignores replace directives of
+// The core is the local sing-box-lx checkout (it carries an unpublished
+// change: log.PlatformColorWriter). Go ignores replace directives of
 // dependencies, so the four fork submodules sing-box-lx replaces must be
 // replaced here as well, otherwise upstream versions (without AWG, the sing-tun
-// and gvisor fixes, utls-lx) are silently linked in.
+// and gvisor fixes, utls-lx) are silently linked in. They are pinned to the
+// same Leadaxe/*-lx commits as sing-box-lx/submodules; update them together.
 replace github.com/sagernet/sing-box => ../sing-box-lx
 
-replace github.com/sagernet/wireguard-go => ../sing-box-lx/submodules/wireguard-go
+replace github.com/sagernet/wireguard-go => github.com/Leadaxe/wireguard-go-awg2-lx v0.0.0-20261213194727-2a1d5c99382c
 
-replace github.com/sagernet/sing-tun => ../sing-box-lx/submodules/sing-tun
+replace github.com/sagernet/sing-tun => github.com/Leadaxe/sing-tun-lx v0.0.0-20261213194651-475c580afdc9
 
-replace github.com/sagernet/gvisor => ../sing-box-lx/submodules/gvisor
+replace github.com/sagernet/gvisor => github.com/Leadaxe/gvisor-lx v0.0.0-20260805115331-117243aa02fa
 
-replace github.com/metacubex/utls => ../sing-box-lx/submodules/utls
+replace github.com/metacubex/utls => github.com/Leadaxe/utls-lx v1.8.8-0.20261114124401-5b1d579d1486
 
 require (
 	github.com/rodrigocfd/windigo v0.2.7

@@ -111,12 +111,13 @@
 ## Сборка (с Linux или Windows)
 
 ```sh
-git -C ../sing-box-lx submodule update --init submodules/wireguard-go submodules/sing-tun submodules/gvisor submodules/utls
 make build    # → dist/sing-box-win.exe
 make test     # unit-тесты импорта, генерации профилей и буфера логов
 ```
 
-`go.mod` подменяет `github.com/sagernet/sing-box` на `../sing-box-lx`, а также повторяет `replace` четырёх его форк-сабмодулей: Go не применяет `replace` из go.mod зависимости. Без них молча собрались бы upstream-версии — без AmneziaWG и без исправлений sing-tun, gvisor и utls.
+Ядро берётся из локального `../sing-box-lx`: `go.mod` подменяет на него `github.com/sagernet/sing-box`. В нём есть ещё не опубликованная правка `log.PlatformColorWriter`, без которой приложение не соберётся.
+
+`go.mod` также повторяет `replace` четырёх форк-сабмодулей `sing-box-lx`, потому что Go не применяет `replace` из go.mod зависимости. Без них молча собрались бы upstream-версии — без AmneziaWG и без исправлений sing-tun, gvisor и utls. Эти модули берутся с GitHub (`Leadaxe/wireguard-go-awg2-lx`, `sing-tun-lx`, `gvisor-lx`, `utls-lx`) на тех же коммитах, на которые указывает `sing-box-lx/submodules`. Выгружать сабмодули не нужно. При обновлении `sing-box-lx` версии в `go.mod` нужно обновить вместе с ним.
 
 ## Устройство
 

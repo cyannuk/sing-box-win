@@ -16,11 +16,11 @@ import (
 	"github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"
 
-	"sing-box-win/core"
-	"sing-box-win/icon"
-	"sing-box-win/importer"
-	"sing-box-win/profile"
-	"sing-box-win/sys"
+	"github.com/cyannuk/sing-box-win/core"
+	"github.com/cyannuk/sing-box-win/icon"
+	"github.com/cyannuk/sing-box-win/importer"
+	"github.com/cyannuk/sing-box-win/profile"
+	"github.com/cyannuk/sing-box-win/sys"
 )
 
 const (

@@ -3,12 +3,14 @@ package core
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing-box/log"
 )
 
 func TestLogBuffer(t *testing.T) {
 	b := NewLogBuffer(3)
+	b.now = nil // compare lines without timestamps
 	b.WriteMessage(log.LevelDebug, "dropped by level")
 	b.Append("a")
 	b.WriteMessage(log.LevelInfo, "b\n")
@@ -34,5 +36,14 @@ func TestLogBuffer(t *testing.T) {
 	lines, _, reset = b.Since(7)
 	if !reflect.DeepEqual(lines, []string{"h"}) || !reset {
 		t.Fatalf("got %v %v", lines, reset)
+	}
+}
+
+func TestAppendTimestamp(t *testing.T) {
+	b := NewLogBuffer(2)
+	b.now = func() time.Time { return time.Date(2026, 12, 15, 14, 3, 27, 0, time.Local) }
+	b.Append("[app] started")
+	if lines, _, _ := b.Since(0); lines[0] != "14:03:27 [app] started" {
+		t.Fatalf("%q", lines)
 	}
 }

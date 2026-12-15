@@ -13,7 +13,7 @@ import (
 	"github.com/tc-hib/winres"
 	"github.com/tc-hib/winres/version"
 
-	"sing-box-win/icon"
+	"github.com/cyannuk/sing-box-win/icon"
 )
 
 func main() {

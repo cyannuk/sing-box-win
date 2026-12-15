@@ -6,8 +6,8 @@ import (
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/win"
 
-	"sing-box-win/core"
-	"sing-box-win/sys"
+	"github.com/cyannuk/sing-box-win/core"
+	"github.com/cyannuk/sing-box-win/sys"
 )
 
 const (

@@ -8,7 +8,7 @@ import (
 	"github.com/rodrigocfd/windigo/x/cosh"
 	"github.com/rodrigocfd/windigo/x/winsh"
 
-	"sing-box-win/icon"
+	"github.com/cyannuk/sing-box-win/icon"
 )
 
 const (

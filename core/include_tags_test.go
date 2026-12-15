@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"sing-box-win/core"
-	"sing-box-win/include"
+	"github.com/cyannuk/sing-box-win/core"
+	"github.com/cyannuk/sing-box-win/include"
 )
 
 func TestIncludeTagsProfile(t *testing.T) {

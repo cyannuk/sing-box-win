@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -30,9 +31,13 @@ func TestCoreLogWithoutColors(t *testing.T) {
 	if len(lines) == 0 {
 		t.Fatal("no core log lines")
 	}
+	stamp := regexp.MustCompile(`^\d{2}:\d{2}:\d{2} (TRACE|DEBUG|INFO|WARN|ERROR|FATAL|PANIC) `)
 	for _, line := range lines {
 		if strings.Contains(line, "\x1b") {
 			t.Fatalf("ANSI code in %q", line)
+		}
+		if !stamp.MatchString(line) {
+			t.Fatalf("no local time prefix in %q", line)
 		}
 	}
 }

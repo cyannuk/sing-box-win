@@ -15,8 +15,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"sing-box-win/core"
-	"sing-box-win/sshconfig"
+	"github.com/cyannuk/sing-box-win/core"
+	"github.com/cyannuk/sing-box-win/sshconfig"
 )
 
 type fixture struct {

@@ -15,10 +15,10 @@ import (
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/win"
 
-	"sing-box-win/app"
-	"sing-box-win/profile"
-	"sing-box-win/sshconfig"
-	"sing-box-win/sys"
+	"github.com/cyannuk/sing-box-win/app"
+	"github.com/cyannuk/sing-box-win/profile"
+	"github.com/cyannuk/sing-box-win/sshconfig"
+	"github.com/cyannuk/sing-box-win/sys"
 )
 
 func main() {

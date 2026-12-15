@@ -3,6 +3,7 @@ package core
 import (
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sagernet/sing-box/log"
 )
@@ -16,10 +17,14 @@ type LogBuffer struct {
 	count int
 	total uint64 // lines ever appended
 	level log.Level
+	now   func() time.Time // clock for application lines; nil disables stamps
 }
 
+// TimestampLayout is the local-time prefix of every log line.
+const TimestampLayout = "15:04:05"
+
 func NewLogBuffer(capacity int) *LogBuffer {
-	return &LogBuffer{lines: make([]string, capacity), level: log.LevelInfo}
+	return &LogBuffer{lines: make([]string, capacity), level: log.LevelInfo, now: time.Now}
 }
 
 // SetLevel sets the most verbose level kept in the buffer.
@@ -43,8 +48,15 @@ func (b *LogBuffer) WriteMessage(level log.Level, message string) {
 // colors (log.PlatformColorWriter).
 func (b *LogBuffer) DisableColors() bool { return true }
 
-// Append adds an application (non-core) line.
+// TimestampFormat makes the core prefix lines for the buffer with the local
+// time of the event (log.PlatformTimestampWriter).
+func (b *LogBuffer) TimestampFormat() string { return TimestampLayout }
+
+// Append adds an application (non-core) line, stamped like core lines.
 func (b *LogBuffer) Append(line string) {
+	if b.now != nil {
+		line = b.now().Format(TimestampLayout) + " " + line
+	}
 	b.mu.Lock()
 	b.appendLocked(line)
 	b.mu.Unlock()
@@ -91,4 +103,7 @@ func (b *LogBuffer) Clear() {
 	b.mu.Unlock()
 }
 
-var _ log.PlatformColorWriter = (*LogBuffer)(nil)
+var (
+	_ log.PlatformColorWriter     = (*LogBuffer)(nil)
+	_ log.PlatformTimestampWriter = (*LogBuffer)(nil)
+)

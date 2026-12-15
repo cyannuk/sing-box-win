@@ -9,7 +9,7 @@ import (
 	"github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"
 
-	"sing-box-win/core"
+	"github.com/cyannuk/sing-box-win/core"
 )
 
 const (

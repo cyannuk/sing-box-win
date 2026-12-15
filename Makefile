@@ -1,9 +1,7 @@
 # sing-box-win — Windows tray client on the sing-box-lx core (windows/amd64 only).
 #
 # The core is ../sing-box-lx (see the replace directives in go.mod); its four
-# fork submodules must be checked out:
-#   git -C ../sing-box-lx submodule update --init submodules/wireguard-go \
-#       submodules/sing-tun submodules/gvisor submodules/utls
+# fork submodules come from GitHub at the commits pinned in go.mod.
 
 VERSION ?= 0.1.0
 CORE_VERSION := $(shell git -C ../sing-box-lx describe --tags --always 2>/dev/null)

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"sing-box-win/core"
-	"sing-box-win/importer"
+	"github.com/cyannuk/sing-box-win/core"
+	"github.com/cyannuk/sing-box-win/importer"
 )
 
 const awgConf = `[Interface]

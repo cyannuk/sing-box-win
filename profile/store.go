@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"sing-box-win/include"
-	"sing-box-win/sshconfig"
+	"github.com/cyannuk/sing-box-win/include"
+	"github.com/cyannuk/sing-box-win/sshconfig"
 )
 
 const appName = "sing-box-win"
