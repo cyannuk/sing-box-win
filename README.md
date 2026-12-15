@@ -1,6 +1,6 @@
 # sing-box-win
 
-Клиент для Windows (windows/amd64), который живёт в трее. Ядро — [sing-box-lx](../sing-box-lx), встроено в exe как библиотека; GUI написан на [windigo](https://github.com/rodrigocfd/windigo). Отдельные `sing-box.exe` и `wintun.dll` не нужны: wintun встроен в sing-tun.
+Клиент для Windows (windows/amd64), который живёт в трее. Ядро — [sing-box-lx](https://github.com/Leadaxe/sing-box-lx) (через форк [cyannuk/sing-box-lx](https://github.com/cyannuk/sing-box-lx)), встроено в exe как библиотека; GUI написан на [windigo](https://github.com/rodrigocfd/windigo). Отдельные `sing-box.exe` и `wintun.dll` не нужны: wintun встроен в sing-tun.
 
 ## Что поддерживается
 
@@ -136,7 +136,7 @@ make build    # → dist/sing-box-win.exe
 make test     # unit-тесты импорта, генерации профилей и буфера логов
 ```
 
-Ядро берётся из локального `../sing-box-lx`: `go.mod` подменяет на него `github.com/sagernet/sing-box`. В нём есть ещё не опубликованная правка `log.PlatformColorWriter`, без которой приложение не соберётся.
+Ядро берётся с GitHub: `go.mod` подменяет `github.com/sagernet/sing-box` на форк [cyannuk/sing-box-lx](https://github.com/cyannuk/sing-box-lx), ветка `lx-log-platform-writer`. Это `Leadaxe/sing-box-lx` плюс интерфейсы `log.PlatformColorWriter` и `log.PlatformTimestampWriter`, без которых приложение не соберётся. Соседний каталог `../sing-box-lx` для сборки не нужен.
 
 `go.mod` также повторяет `replace` четырёх форк-сабмодулей `sing-box-lx`, потому что Go не применяет `replace` из go.mod зависимости. Без них молча собрались бы upstream-версии — без AmneziaWG и без исправлений sing-tun, gvisor и utls. Эти модули берутся с GitHub (`Leadaxe/wireguard-go-awg2-lx`, `sing-tun-lx`, `gvisor-lx`, `utls-lx`) на тех же коммитах, на которые указывает `sing-box-lx/submodules`. Выгружать сабмодули не нужно. При обновлении `sing-box-lx` версии в `go.mod` нужно обновить вместе с ним.
 

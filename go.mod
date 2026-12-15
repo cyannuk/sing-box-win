@@ -2,15 +2,16 @@ module github.com/cyannuk/sing-box-win
 
 go 1.26.0
 
-require github.com/sagernet/sing-box v0.0.0
+require github.com/sagernet/sing-box v1.14.9-lx.56.0.20261215084821-7a7333e9d082
 
-// The core is the local sing-box-lx checkout (it carries an unpublished
-// change: log.PlatformColorWriter). Go ignores replace directives of
+// The core is sing-box-lx from the cyannuk/sing-box-lx fork (branch
+// lx-log-platform-writer: log.PlatformColorWriter/PlatformTimestampWriter on
+// top of Leadaxe/sing-box-lx). Go ignores replace directives of
 // dependencies, so the four fork submodules sing-box-lx replaces must be
 // replaced here as well, otherwise upstream versions (without AWG, the sing-tun
 // and gvisor fixes, utls-lx) are silently linked in. They are pinned to the
 // same Leadaxe/*-lx commits as sing-box-lx/submodules; update them together.
-replace github.com/sagernet/sing-box => ../sing-box-lx
+replace github.com/sagernet/sing-box => github.com/cyannuk/sing-box-lx v1.14.9-lx.56.0.20261215084821-7a7333e9d082
 
 replace github.com/sagernet/wireguard-go => github.com/Leadaxe/wireguard-go-awg2-lx v0.0.0-20261213194727-2a1d5c99382c
 
