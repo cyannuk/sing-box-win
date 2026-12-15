@@ -1,0 +1,45 @@
+name: Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Application version (file/product version in the .exe)
+        required: true
+        default: 0.1.0
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: make test
+
+      - name: Vet
+        run: make vet
+
+      - name: Build
+        run: make build VERSION="$VERSION"
+
+      - name: Checksum
+        working-directory: dist
+        run: sha256sum sing-box-win.exe | tee sing-box-win.exe.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sing-box-win-${{ inputs.version }}-${{ github.sha }}
+          path: |
+            dist/sing-box-win.exe
+            dist/sing-box-win.exe.sha256
+          if-no-files-found: error
