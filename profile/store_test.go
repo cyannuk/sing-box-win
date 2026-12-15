@@ -32,6 +32,12 @@ func TestStore(t *testing.T) {
 	if err := store.SaveSettings(Settings{LastProfile: "a_b_c"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(store.Dir+"/settings.json", []byte(`{"last_profile":"a_b_c","import_with_tun":false,"check_outbound":"vps"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if settings := store.LoadSettings(); settings.CheckOutbound != "vps" {
+		t.Fatalf("check_outbound: %+v", settings)
+	}
 	if settings := store.LoadSettings(); settings.LastProfile != "a_b_c" || settings.ImportWithTun {
 		t.Fatalf("%+v", settings)
 	}

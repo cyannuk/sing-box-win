@@ -4,6 +4,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -58,6 +59,14 @@ type App struct {
 	lastError   error
 	exiting     bool
 	relaunching bool
+
+	// connectivity check of the running profile (probe_windows.go)
+	probeCancel     context.CancelFunc
+	probeGeneration uint64
+	probeStatus     probeStatus
+	probeTag        string
+	probeError      error
+	probeWarned     bool // check_outbound missing from the profile was logged
 }
 
 func New(store *profile.Store, opts Options) *App {
@@ -187,6 +196,11 @@ func (a *App) startup() {
 
 func (a *App) onState(state core.State, profile string, err error) {
 	a.state, a.profile = state, profile
+	if state == core.StateRunning {
+		a.startProbe()
+	} else {
+		a.stopProbe()
+	}
 	if err != nil {
 		a.lastError = err
 		a.tray.Notify("Не удалось запустить «"+profile+"»", err.Error(), true)
@@ -218,6 +232,10 @@ func (a *App) updateTray() {
 		kind, tip = icon.Running, title+": «"+a.profile+"»"
 		if sys.IsElevated() {
 			tip += " (администратор)"
+		}
+		if a.probeStatus == probeFailed {
+			kind = icon.Failed
+			tip += "\n«" + a.probeTag + "» недоступен: " + a.probeError.Error()
 		}
 	default:
 		if a.lastError != nil {
@@ -333,6 +351,8 @@ func (a *App) exit() {
 }
 
 func (a *App) saveSettings() {
+	// Keep a check_outbound edited by hand while the application runs.
+	a.settings.CheckOutbound = a.store.LoadSettings().CheckOutbound
 	if err := a.store.SaveSettings(a.settings); err != nil {
 		a.logs.Append("[app] save settings: " + err.Error())
 	}
