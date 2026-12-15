@@ -7,6 +7,10 @@ on:
         description: Application version (file/product version in the .exe)
         required: true
         default: 0.1.0
+      release:
+        description: Publish a GitHub Release v<version> with the .exe
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,6 +18,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.name.outputs.artifact }}
     env:
       VERSION: ${{ inputs.version }}
     steps:
@@ -33,7 +39,11 @@ jobs:
         run: make build VERSION="$VERSION"
 
       - name: Artifact name
-        run: echo "ARTIFACT=sing-box-win-$VERSION-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+        id: name
+        run: |
+          name="sing-box-win-$VERSION-${GITHUB_SHA::7}"
+          echo "ARTIFACT=$name" >> "$GITHUB_ENV"
+          echo "artifact=$name" >> "$GITHUB_OUTPUT"
 
       - name: Checksum
         working-directory: dist
@@ -46,3 +56,23 @@ jobs:
             dist/sing-box-win.exe
             dist/sing-box-win.exe.sha256
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: inputs.release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ inputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+
+      - name: Publish
+        run: |
+          gh release create "$TAG" sing-box-win.exe sing-box-win.exe.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "sing-box-win $TAG" --generate-notes
