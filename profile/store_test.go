@@ -35,8 +35,15 @@ func TestStore(t *testing.T) {
 	if err := os.WriteFile(store.Dir+"/settings.json", []byte(`{"last_profile":"a_b_c","import_with_tun":false,"check_outbound":"vps"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if settings := store.LoadSettings(); settings.CheckOutbound != "vps" {
-		t.Fatalf("check_outbound: %+v", settings)
+	if settings := store.LoadSettings(); len(settings.CheckOutbound) != 1 || settings.CheckOutbound[0] != "vps" {
+		t.Fatalf("check_outbound as a string: %+v", settings)
+	}
+	if err := os.WriteFile(store.Dir+"/settings.json", []byte(`{"last_profile":"a_b_c","import_with_tun":false,"check_outbound":["a","b"],"check_inbound":"mixed-in"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if settings := store.LoadSettings(); len(settings.CheckOutbound) != 2 || settings.CheckOutbound[1] != "b" ||
+		len(settings.CheckInbound) != 1 || settings.CheckInbound[0] != "mixed-in" {
+		t.Fatalf("check_outbound as an array: %+v", settings)
 	}
 	if settings := store.LoadSettings(); settings.LastProfile != "a_b_c" || settings.ImportWithTun {
 		t.Fatalf("%+v", settings)

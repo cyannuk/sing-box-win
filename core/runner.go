@@ -77,8 +77,8 @@ type Runner struct {
 	profile  string
 	instance *box.Box
 	ctx      context.Context // the running core's context
+	options  option.Options  // the running profile
 	cancel   context.CancelFunc
-	probeTag string // outbound checked by Probe
 	onState  func(state State, profile string, err error)
 }
 
@@ -147,8 +147,8 @@ func (r *Runner) Start(profile string, options option.Options) (err error) {
 	r.mu.Lock()
 	r.instance = instance
 	r.ctx = ctx
+	r.options = options
 	r.cancel = cancel
-	r.probeTag = ProbeTarget(options)
 	r.mu.Unlock()
 	r.setState(StateRunning, profile, nil)
 	return nil
@@ -159,7 +159,7 @@ func (r *Runner) Start(profile string, options option.Options) (err error) {
 func (r *Runner) Stop() {
 	r.mu.Lock()
 	instance, cancel, profile := r.instance, r.cancel, r.profile
-	r.instance, r.cancel, r.ctx, r.probeTag = nil, nil, nil, ""
+	r.instance, r.cancel, r.ctx, r.options = nil, nil, nil, option.Options{}
 	r.mu.Unlock()
 	if instance == nil {
 		return

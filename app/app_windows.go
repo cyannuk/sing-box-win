@@ -63,10 +63,8 @@ type App struct {
 	// connectivity check of the running profile (probe_windows.go)
 	probeCancel     context.CancelFunc
 	probeGeneration uint64
-	probeStatus     probeStatus
-	probeTag        string
-	probeError      error
-	probeWarned     bool // check_outbound missing from the profile was logged
+	probeResults    map[string]error // last round: tag → nil when reachable
+	probeWarned     bool             // skipped check_* tags were logged
 }
 
 func New(store *profile.Store, opts Options) *App {
@@ -233,9 +231,12 @@ func (a *App) updateTray() {
 		if sys.IsElevated() {
 			tip += " (администратор)"
 		}
-		if a.probeStatus == probeFailed {
+		if failed, first := a.probeFailures(); len(failed) == 1 {
 			kind = icon.Failed
-			tip += "\n«" + a.probeTag + "» недоступен: " + a.probeError.Error()
+			tip += "\n«" + failed[0] + "» недоступен: " + first.Error()
+		} else if len(failed) > 1 {
+			kind = icon.Failed
+			tip += "\nнедоступны: «" + strings.Join(failed, "», «") + "»"
 		}
 	default:
 		if a.lastError != nil {
@@ -351,8 +352,9 @@ func (a *App) exit() {
 }
 
 func (a *App) saveSettings() {
-	// Keep a check_outbound edited by hand while the application runs.
-	a.settings.CheckOutbound = a.store.LoadSettings().CheckOutbound
+	// Keep check_* edited by hand while the application runs.
+	fresh := a.store.LoadSettings()
+	a.settings.CheckOutbound, a.settings.CheckInbound = fresh.CheckOutbound, fresh.CheckInbound
 	if err := a.store.SaveSettings(a.settings); err != nil {
 		a.logs.Append("[app] save settings: " + err.Error())
 	}

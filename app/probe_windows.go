@@ -4,8 +4,9 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"sort"
+	"sync"
 	"time"
 
 	"github.com/cyannuk/sing-box-win/core"
@@ -16,33 +17,32 @@ const (
 	probeInterval = time.Minute
 )
 
-type probeStatus int
-
-const (
-	probeUnknown probeStatus = iota // not checked yet, or nothing to check
-	probeOK
-	probeFailed
-)
-
-// probeResult is one connectivity check of the running profile.
-type probeResult struct {
+// probeRound is one round of connectivity checks of the running profile.
+type probeRound struct {
 	generation uint64
-	tag        string
-	delay      time.Duration
-	err        error
+	skipped    []string // check_* tags absent from the profile or not checkable
+	results    map[string]error
+	delays     map[string]time.Duration
+	err        error // the core stopped
 }
 
-// startProbe begins periodic checks of the running profile; any previous
-// loop is stopped. Results arrive on the UI thread through onProbe.
+// startProbe begins periodic checks of the check_outbound tags of the
+// running profile; any previous loop is stopped. Without such tags nothing
+// is checked. Results arrive on the UI thread through onProbe.
 func (a *App) startProbe() {
 	a.stopProbe()
-	ctx, cancel := context.WithCancel(context.Background())
-	a.probeCancel = cancel
 	a.probeGeneration++
 	generation := a.probeGeneration
-	// settings.json is edited by hand: take check_outbound as it is now.
-	a.settings.CheckOutbound = a.store.LoadSettings().CheckOutbound
-	preferred := a.settings.CheckOutbound
+	// settings.json is edited by hand: take check_* as they are now.
+	fresh := a.store.LoadSettings()
+	a.settings.CheckOutbound, a.settings.CheckInbound = fresh.CheckOutbound, fresh.CheckInbound
+	outbounds := append([]string(nil), fresh.CheckOutbound...)
+	inbounds := append([]string(nil), fresh.CheckInbound...)
+	if len(outbounds)+len(inbounds) == 0 {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.probeCancel = cancel
 	go func() {
 		timer := time.NewTimer(probeFirst)
 		defer timer.Stop()
@@ -52,17 +52,43 @@ func (a *App) startProbe() {
 				return
 			case <-timer.C:
 			}
-			tag, delay, err := a.runner.Probe(ctx, preferred)
+			round := a.probeAll(ctx, outbounds, inbounds)
 			if ctx.Err() != nil {
 				return
 			}
-			a.post(func() { a.onProbe(probeResult{generation, tag, delay, err}) })
-			if errors.Is(err, core.ErrNoProbeTarget) {
-				return
+			round.generation = generation
+			a.post(func() { a.onProbe(round) })
+			if round.err == nil && len(round.results) == 0 {
+				return // none of the tags can be checked
 			}
 			timer.Reset(probeInterval)
 		}
 	}()
+}
+
+// probeAll checks the targets concurrently; results are keyed by the
+// target's label ("vps", "inbound mixed-in").
+func (a *App) probeAll(ctx context.Context, outbounds, inbounds []string) probeRound {
+	targets, skipped, err := a.runner.ProbeTargets(outbounds, inbounds)
+	round := probeRound{skipped: skipped, err: err, results: map[string]error{}, delays: map[string]time.Duration{}}
+	if err != nil || len(targets) == 0 {
+		return round
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, target := range targets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			delay, err := a.runner.Probe(ctx, target)
+			label := target.String()
+			mu.Lock()
+			round.results[label], round.delays[label] = err, delay
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	return round
 }
 
 func (a *App) stopProbe() {
@@ -70,33 +96,55 @@ func (a *App) stopProbe() {
 		a.probeCancel()
 		a.probeCancel = nil
 	}
-	a.probeStatus, a.probeError, a.probeTag, a.probeWarned = probeUnknown, nil, "", false
+	a.probeResults, a.probeWarned = nil, false
 }
 
-func (a *App) onProbe(result probeResult) {
-	if result.generation != a.probeGeneration || a.state != core.StateRunning {
+func (a *App) onProbe(round probeRound) {
+	if round.generation != a.probeGeneration || a.state != core.StateRunning {
 		return // a result of a stopped or restarted profile
 	}
-	if errors.Is(result.err, core.ErrNoProbeTarget) {
-		a.logs.Append("[app] check: the profile has only direct/block outbounds, nothing to check (set check_outbound in settings.json)")
+	if len(round.skipped) > 0 && !a.probeWarned {
+		a.probeWarned = true
+		for _, reason := range round.skipped {
+			a.logs.Append(fmt.Sprintf("[app] check: %s (profile %q), skipped", reason, a.profile))
+		}
+	}
+	if round.err != nil {
 		return
 	}
-	if preferred := a.settings.CheckOutbound; preferred != "" && result.tag != preferred && !a.probeWarned {
-		a.probeWarned = true
-		a.logs.Append(fmt.Sprintf("[app] check: check_outbound %q is not in profile %q, checking %q instead", preferred, a.profile, result.tag))
-	}
-	previous := a.probeStatus
-	a.probeTag = result.tag
-	if result.err != nil {
-		a.probeStatus, a.probeError = probeFailed, result.err
-		if previous != probeFailed {
-			a.logs.Append(fmt.Sprintf("[app] check: %q is unreachable via %s: %v", result.tag, core.ProbeURL, result.err))
-		}
-	} else {
-		a.probeStatus, a.probeError = probeOK, nil
-		if previous != probeOK {
-			a.logs.Append(fmt.Sprintf("[app] check: %q is reachable (%d ms)", result.tag, result.delay.Milliseconds()))
+	previous := a.probeResults
+	for _, tag := range sortedKeys(round.results) {
+		err := round.results[tag]
+		before, known := previous[tag]
+		switch {
+		case err != nil && (!known || before == nil):
+			a.logs.Append(fmt.Sprintf("[app] check: %s is unreachable via %s: %v", tag, core.ProbeURL, err))
+		case err == nil && (!known || before != nil):
+			a.logs.Append(fmt.Sprintf("[app] check: %s is reachable (%d ms)", tag, round.delays[tag].Milliseconds()))
 		}
 	}
+	a.probeResults = round.results
 	a.updateTray()
+}
+
+// probeFailures returns the failed outbounds of the last round, sorted.
+func (a *App) probeFailures() (tags []string, first error) {
+	for _, tag := range sortedKeys(a.probeResults) {
+		if err := a.probeResults[tag]; err != nil {
+			tags = append(tags, tag)
+			if first == nil {
+				first = err
+			}
+		}
+	}
+	return tags, first
+}
+
+func sortedKeys(m map[string]error) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }

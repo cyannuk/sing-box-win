@@ -141,10 +141,34 @@ type Settings struct {
 	ImportWithTun bool `json:"import_with_tun"`
 	// StartOnLaunch starts LastProfile when the application starts.
 	StartOnLaunch bool `json:"start_on_launch,omitempty"`
-	// CheckOutbound is the tag of the outbound the connectivity check goes
-	// through; empty or absent from the running profile selects it
-	// automatically. Edited by hand, so it is re-read before use.
-	CheckOutbound string `json:"check_outbound,omitempty"`
+	// CheckOutbound lists the outbounds the connectivity check goes through;
+	// tags absent from the running profile are skipped, and with none left
+	// the outbound is chosen automatically. Edited by hand, so it is re-read
+	// before use. A single string is accepted as well.
+	CheckOutbound StringList `json:"check_outbound,omitempty"`
+	// CheckInbound lists inbounds (mixed, tun with auto_route) checked the
+	// way an application uses them, so routing rules apply.
+	CheckInbound StringList `json:"check_inbound,omitempty"`
+}
+
+// StringList is a JSON array of strings that also accepts a single string.
+type StringList []string
+
+func (l *StringList) UnmarshalJSON(content []byte) error {
+	var single string
+	if err := json.Unmarshal(content, &single); err == nil {
+		*l = nil
+		if single != "" {
+			*l = StringList{single}
+		}
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(content, &list); err != nil {
+		return err
+	}
+	*l = list
+	return nil
 }
 
 func (s *Store) settingsPath() string { return filepath.Join(s.Dir, "settings.json") }
