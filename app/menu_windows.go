@@ -7,6 +7,7 @@ import (
 	"github.com/rodrigocfd/windigo/win"
 
 	"github.com/cyannuk/sing-box-win/core"
+	"github.com/cyannuk/sing-box-win/profile"
 	"github.com/cyannuk/sing-box-win/sys"
 )
 
@@ -24,6 +25,7 @@ const (
 	cmdRestart
 
 	cmdProfileBase = 1000
+	cmdReplaceBase = 2000
 )
 
 func flagIf(condition bool, flag uint32) uint32 {
@@ -73,16 +75,14 @@ func (a *App) showMenu() {
 	if len(names) == 0 {
 		appendMenu(profiles, mfString|mfGrayed, 0, "(нет профилей)")
 	}
-	current := a.settings.LastProfile
-	if a.state != core.StateStopped {
-		current = a.profile
-	}
+	current := a.currentProfile()
 	for i, name := range names {
 		appendMenu(profiles, mfString|flagIf(name == current, mfChecked)|flagIf(busy, mfGrayed),
 			uintptr(cmdProfileBase+i), name)
 	}
 	appendMenu(profiles, mfSeparator, 0, "")
 	appendMenu(profiles, mfString|flagIf(current == "", mfGrayed), cmdEditProfile, "Редактировать текущий…")
+	nodes := a.replaceMenu(profiles, current, busy)
 	appendMenu(profiles, mfString, cmdOpenFolder, "Открыть папку профилей")
 	appendMenu(menu, mfPopup, uintptr(profiles), "Профили")
 
@@ -102,10 +102,10 @@ func (a *App) showMenu() {
 	hWnd.SetForegroundWindow() // otherwise the menu does not close on outside clicks
 	cmd, _ := menu.TrackPopupMenu(co.TPM_RETURNCMD|co.TPM_NONOTIFY|co.TPM_RIGHTBUTTON|align, x, y, hWnd)
 	_ = hWnd.PostMessage(co.WM_NULL, 0, 0)
-	a.command(cmd, names)
+	a.command(cmd, names, current, nodes)
 }
 
-func (a *App) command(cmd int, names []string) {
+func (a *App) command(cmd int, names []string, current string, nodes []profile.Node) {
 	switch {
 	case cmd == 0:
 	case cmd >= cmdProfileBase && cmd-cmdProfileBase < len(names):
@@ -114,6 +114,8 @@ func (a *App) command(cmd int, names []string) {
 			return
 		}
 		a.startProfile(name)
+	case cmd >= cmdReplaceBase && cmd-cmdReplaceBase < len(nodes):
+		a.replaceNode(current, nodes[cmd-cmdReplaceBase].Tag)
 	case cmd == cmdToggle:
 		a.toggle()
 	case cmd == cmdRestart:
@@ -130,10 +132,6 @@ func (a *App) command(cmd int, names []string) {
 			a.tray.Notify(title, err.Error(), true)
 		}
 	case cmd == cmdEditProfile:
-		current := a.settings.LastProfile
-		if a.state != core.StateStopped {
-			current = a.profile
-		}
 		if current != "" {
 			a.editProfile(current)
 		}
@@ -147,6 +145,34 @@ func (a *App) command(cmd int, names []string) {
 	case cmd == cmdExit:
 		a.exit()
 	}
+}
+
+// replaceMenu appends the «Заменить из буфера» submenu: the servers of the
+// current profile, each replaced by the link in the clipboard. It returns
+// the nodes in command order.
+func (a *App) replaceMenu(parent win.HMENU, current string, busy bool) []profile.Node {
+	const label = "Заменить узел из буфера"
+	if current == "" {
+		appendMenu(parent, mfString|mfGrayed, 0, label)
+		return nil
+	}
+	nodes, err := a.profileNodes(current)
+	submenu, _ := win.CreatePopupMenu() // owned by parent
+	switch {
+	case err != nil:
+		appendMenu(submenu, mfString|mfGrayed, 0, "(профиль не читается)")
+	case len(nodes) == 0:
+		appendMenu(submenu, mfString|mfGrayed, 0, "(нет узлов)")
+	}
+	for i, node := range nodes {
+		text := node.Tag + " (" + node.Type + ")"
+		if node.Included {
+			text += " — из $include"
+		}
+		appendMenu(submenu, mfString|flagIf(busy || node.Included, mfGrayed), uintptr(cmdReplaceBase+i), text)
+	}
+	appendMenu(parent, mfPopup, uintptr(submenu), label)
+	return nodes
 }
 
 // menuGap separates the tray menu from the taskbar, in 96-DPI pixels.

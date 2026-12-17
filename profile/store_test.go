@@ -73,3 +73,29 @@ func TestLoadResolved(t *testing.T) {
 		t.Fatalf("fragments must not be listed as profiles: %v", names)
 	}
 }
+
+func TestSave(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save("missing", []byte("{}")); err == nil {
+		t.Fatal("saved a profile that does not exist")
+	}
+	name, err := store.Create("p", []byte(`{"old":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(name, []byte(`{"new":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if content, _ := store.Load(name); string(content) != `{"new":1}` {
+		t.Fatalf("content = %s", content)
+	}
+	if backup, _ := os.ReadFile(store.path(name) + ".bak"); string(backup) != `{"old":1}` {
+		t.Fatalf("backup = %s", backup)
+	}
+	if names, _ := store.List(); !reflect.DeepEqual(names, []string{name}) {
+		t.Fatalf("names = %v", names)
+	}
+}

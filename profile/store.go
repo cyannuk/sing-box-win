@@ -118,6 +118,31 @@ func (s *Store) Create(name string, content []byte) (string, error) {
 	return candidate, os.WriteFile(s.path(candidate), content, 0o600)
 }
 
+// Save overwrites an existing profile. The previous content is kept in
+// "<name>.json.bak" (not listed as a profile).
+func (s *Store) Save(name string, content []byte) error {
+	if name == "" || SanitizeName(name) != name {
+		return errors.New("invalid profile name")
+	}
+	path := s.path(name)
+	old, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path+".bak", old, 0o600); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, content, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
 // SanitizeName makes name usable as a Windows file name.
 func SanitizeName(name string) string {
 	var b strings.Builder
