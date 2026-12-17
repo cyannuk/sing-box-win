@@ -20,6 +20,10 @@ type Node struct {
 	Options map[string]any
 	// DNS is the resolver the node suggests (WireGuard [Interface] DNS), may be empty.
 	DNS string
+	// CertSHA256 are certificate pins from the link (Xray "pcs"), which
+	// sing-box cannot express; ResolvePins converts them using the server's
+	// certificate chain. A node with pins must be resolved before use.
+	CertSHA256 [][]byte
 }
 
 // Result is what a piece of imported text contained.

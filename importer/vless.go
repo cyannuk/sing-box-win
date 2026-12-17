@@ -62,11 +62,21 @@ func ParseVLESS(link string) (Node, error) {
 	if transport != nil {
 		options["transport"] = transport
 	}
+	var pins [][]byte
+	// REALITY authenticates the server by its own key; Xray ignores pcs there.
+	if pcs := query.Get("pcs"); pcs != "" && !strings.EqualFold(query.Get("security"), "reality") {
+		if tls == nil {
+			return Node{}, errors.New("pcs requires security=tls")
+		}
+		if pins, err = parsePins(pcs); err != nil {
+			return Node{}, err
+		}
+	}
 	name := strings.TrimSpace(u.Fragment)
 	if name == "" {
 		name = host
 	}
-	return Node{Name: name, Options: options}, nil
+	return Node{Name: name, Options: options, CertSHA256: pins}, nil
 }
 
 func vlessTLS(query url.Values, host string) (map[string]any, error) {

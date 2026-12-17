@@ -51,7 +51,18 @@ func (a *App) replaceNode(name, tag string) {
 		a.tray.Notify(caption, "В буфере обмена должна быть ровно одна ссылка (vless://, ssh://) или WireGuard .conf.", true)
 		return
 	}
-	node := result.Nodes[0]
+	a.resolvePins(result.Nodes, func(nodes []importer.Node, failed []string) {
+		if len(failed) > 0 {
+			a.tray.Notify(caption, fmt.Sprintf("«%s» в «%s» не заменён: %s", tag, name, failed[0]), true)
+			return
+		}
+		a.saveReplaced(name, tag, nodes[0])
+	})
+}
+
+// saveReplaced writes the profile with tag replaced by node.
+func (a *App) saveReplaced(name, tag string, node importer.Node) {
+	const caption = "Замена узла"
 	raw, err := a.store.Load(name)
 	if err == nil {
 		raw, err = profile.ReplaceNode(raw, tag, node)

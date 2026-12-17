@@ -426,6 +426,15 @@ func (a *App) importText(text, fallbackName string) {
 		a.tray.Notify("Импорт не удался", err.Error(), true)
 		return
 	}
+	a.resolvePins(result.Nodes, func(nodes []importer.Node, failed []string) {
+		result.Nodes = nodes
+		result.Skipped = append(result.Skipped, failed...)
+		a.saveImport(result, fallbackName)
+	})
+}
+
+// saveImport stores what importText recognized.
+func (a *App) saveImport(result importer.Result, fallbackName string) {
 	type pending struct {
 		name    string
 		content []byte

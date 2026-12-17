@@ -2,6 +2,7 @@ package importer
 
 import (
 	"encoding/json"
+	"errors"
 )
 
 const (
@@ -14,6 +15,9 @@ const (
 // inbound on 127.0.0.1:2080, optionally a TUN inbound, DNS over the node,
 // private addresses routed directly, everything else through the node.
 func BuildProfile(node Node, tun bool) ([]byte, error) {
+	if len(node.CertSHA256) > 0 {
+		return nil, errors.New("pcs pins are not resolved (see ResolvePins)")
+	}
 	proxy := map[string]any{"tag": ProxyTag}
 	for key, value := range node.Options {
 		proxy[key] = value

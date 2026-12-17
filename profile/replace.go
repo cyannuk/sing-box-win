@@ -61,6 +61,9 @@ func Nodes(raw, resolved []byte) ([]Node, error) {
 // of the file, comments and formatting included, stays as it was. A node of
 // the other kind moves between "outbounds" and "endpoints".
 func ReplaceNode(content []byte, tag string, node importer.Node) ([]byte, error) {
+	if len(node.CertSHA256) > 0 {
+		return nil, errors.New("pcs pins are not resolved (see importer.ResolvePins)")
+	}
 	root, err := parseJSON(content)
 	if err != nil {
 		return nil, err
