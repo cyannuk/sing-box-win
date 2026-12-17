@@ -163,6 +163,9 @@ func TestResolvePinsLeaf(t *testing.T) {
 	if node.CertSHA256 != nil {
 		t.Fatal("pins left")
 	}
+	if name, ok := tlsOf(node)["server_name"]; ok {
+		t.Fatalf("server_name %v added for a link without sni", name)
+	}
 	pins, _ := tlsOf(node)["certificate_public_key_sha256"].([]string)
 	if len(pins) != 1 {
 		t.Fatalf("tls = %v", tlsOf(node))

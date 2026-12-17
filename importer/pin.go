@@ -66,6 +66,9 @@ func ResolvePins(ctx context.Context, node *Node, dial DialFunc) error {
 		return errors.New("pcs: node has no server")
 	}
 	serverName, _ := tlsOptions["server_name"].(string)
+	if serverName == "" {
+		serverName = server // the core does the same
+	}
 	var alpn []string
 	if list, ok := tlsOptions["alpn"].([]string); ok {
 		for _, proto := range list {

@@ -48,7 +48,7 @@ func ParseVLESS(link string) (Node, error) {
 		options["packet_encoding"] = pe
 	}
 
-	tls, err := vlessTLS(query, host)
+	tls, err := vlessTLS(query)
 	if err != nil {
 		return Node{}, err
 	}
@@ -79,7 +79,7 @@ func ParseVLESS(link string) (Node, error) {
 	return Node{Name: name, Options: options, CertSHA256: pins}, nil
 }
 
-func vlessTLS(query url.Values, host string) (map[string]any, error) {
+func vlessTLS(query url.Values) (map[string]any, error) {
 	security := strings.ToLower(query.Get("security"))
 	switch security {
 	case "", "none":
@@ -92,9 +92,6 @@ func vlessTLS(query url.Values, host string) (map[string]any, error) {
 	serverName := query.Get("sni")
 	if serverName == "" {
 		serverName = query.Get("peer")
-	}
-	if serverName == "" && security == "tls" {
-		serverName = host
 	}
 	setString(tls, "server_name", serverName)
 	if alpn := query.Get("alpn"); alpn != "" {
