@@ -41,7 +41,7 @@ func Resolve(content []byte, baseDir string) ([]byte, error) {
 		return content, nil
 	}
 	r := &resolver{ctx: context.Background(), baseDir: baseDir}
-	value, err := badjson.Decode(r.ctx, content)
+	value, err := decodeOne(r.ctx, content)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +168,7 @@ func (r *resolver) load(path string) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, unwrapPathError(err))
 	}
-	value, err := badjson.Decode(r.ctx, content)
+	value, err := decodeOne(r.ctx, content)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -211,4 +211,15 @@ func unwrapPathError(err error) error {
 		return pathError.Err
 	}
 	return err
+}
+
+// decodeOne is badjson.Decode that also rejects anything after the first value:
+// badjson stops there, so a fragment of two objects would silently lose the
+// second.
+func decodeOne(ctx context.Context, content []byte) (any, error) {
+	var whole any
+	if err := json.UnmarshalContext(ctx, content, &whole); err != nil {
+		return nil, err
+	}
+	return badjson.Decode(ctx, content)
 }

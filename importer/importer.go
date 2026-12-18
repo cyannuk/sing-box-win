@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -49,7 +50,7 @@ func Parse(text string) (Result, error) {
 		}
 		return Result{Profile: []byte(text)}, nil
 	}
-	if strings.Contains(text, "[Interface]") {
+	if strings.Contains(strings.ToLower(text), "[interface]") {
 		node, err := ParseWireGuard(text)
 		if err != nil {
 			return Result{}, err
@@ -101,4 +102,15 @@ func shorten(s string) string {
 		return s[:45] + "..."
 	}
 	return s
+}
+
+// splitName cuts the #name fragment off a share link. Providers often leave
+// it unescaped ("50% off"), which url.Parse rejects, so it is decoded here,
+// falling back to the text as is.
+func splitName(link string) (rest, name string) {
+	rest, fragment, _ := strings.Cut(link, "#")
+	if decoded, err := url.PathUnescape(fragment); err == nil {
+		fragment = decoded
+	}
+	return rest, strings.TrimSpace(fragment)
 }

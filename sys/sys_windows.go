@@ -35,6 +35,11 @@ func AcquireInstance(wait time.Duration) (*Instance, error) {
 	name, _ := windows.UTF16PtrFromString(mutexName)
 	handle, err := windows.CreateMutex(nil, false, name)
 	if handle == 0 {
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			// The mutex belongs to an elevated instance: its default DACL
+			// gives this unelevated process no access.
+			return nil, ErrAlreadyRunning
+		}
 		return nil, err
 	}
 	timeout := uint32(wait / time.Millisecond)

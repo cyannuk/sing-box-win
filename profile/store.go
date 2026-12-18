@@ -3,6 +3,7 @@
 package profile
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	sjson "github.com/sagernet/sing/common/json"
 
 	"github.com/cyannuk/sing-box-win/include"
 	"github.com/cyannuk/sing-box-win/sshconfig"
@@ -59,14 +62,16 @@ func (s *Store) List() ([]string, error) {
 		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".json") {
 			continue
 		}
-		names = append(names, strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name())))
+		if name := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name())); validName(name) {
+			names = append(names, name)
+		}
 	}
 	sort.Slice(names, func(i, j int) bool { return strings.ToLower(names[i]) < strings.ToLower(names[j]) })
 	return names, nil
 }
 
 func (s *Store) Load(name string) ([]byte, error) {
-	if name == "" || SanitizeName(name) != name {
+	if !validName(name) {
 		return nil, errors.New("invalid profile name")
 	}
 	return os.ReadFile(s.path(name))
@@ -113,7 +118,8 @@ func (s *Store) Create(name string, content []byte) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		candidate = base + " (" + strconv.Itoa(i) + ")"
+		suffix := " (" + strconv.Itoa(i) + ")"
+		candidate = SanitizeName(truncate(base, maxNameLength-len(suffix))) + suffix
 	}
 	return candidate, os.WriteFile(s.path(candidate), content, 0o600)
 }
@@ -121,7 +127,7 @@ func (s *Store) Create(name string, content []byte) (string, error) {
 // Save overwrites an existing profile. The previous content is kept in
 // "<name>.json.bak" (not listed as a profile).
 func (s *Store) Save(name string, content []byte) error {
-	if name == "" || SanitizeName(name) != name {
+	if !validName(name) {
 		return errors.New("invalid profile name")
 	}
 	path := s.path(name)
@@ -143,7 +149,40 @@ func (s *Store) Save(name string, content []byte) error {
 	return nil
 }
 
-// SanitizeName makes name usable as a Windows file name.
+// maxNameLength limits the names given to imported profiles, in runes.
+const maxNameLength = 64
+
+// reservedNames are Windows device names: "CON.json" opens the console.
+var reservedNames = map[string]bool{
+	"CON": true, "PRN": true, "AUX": true, "NUL": true, "CONIN$": true, "CONOUT$": true,
+	"COM0": true, "COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true, "COM6": true, "COM7": true, "COM8": true, "COM9": true,
+	"LPT0": true, "LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true, "LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
+	"COM¹": true, "COM²": true, "COM³": true, "LPT¹": true, "LPT²": true, "LPT³": true,
+}
+
+// validName reports whether name can be a profile: a plain Windows file
+// name, with no path, no trailing dot or space (Windows drops them, so the
+// name would refer to another file) and no device name. Names of any length
+// are accepted, so that profiles placed by hand can be loaded.
+func validName(name string) bool {
+	if name == "" || strings.TrimSpace(name) != name || strings.TrimRight(name, ". ") != name {
+		return false
+	}
+	for _, r := range name {
+		if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return false
+		}
+	}
+	return !isReserved(name)
+}
+
+func isReserved(name string) bool {
+	stem, _, _ := strings.Cut(name, ".") // "nul.txt" is the device too
+	return reservedNames[strings.ToUpper(strings.TrimRight(stem, " "))]
+}
+
+// SanitizeName makes name a valid profile name of at most maxNameLength
+// runes; the result is empty when nothing usable is left.
 func SanitizeName(name string) string {
 	var b strings.Builder
 	for _, r := range strings.TrimSpace(name) {
@@ -153,11 +192,19 @@ func SanitizeName(name string) string {
 		}
 		b.WriteRune(r)
 	}
-	result := strings.TrimRight(b.String(), ". ")
-	if len([]rune(result)) > 64 {
-		result = string([]rune(result)[:64])
+	// Truncate first: the cut may end with a dot or a space.
+	result := strings.TrimRight(truncate(b.String(), maxNameLength), ". ")
+	if result != "" && isReserved(result) {
+		result = strings.TrimRight(truncate("_"+result, maxNameLength), ". ")
 	}
 	return result
+}
+
+func truncate(s string, runes int) string {
+	if r := []rune(s); len(r) > runes {
+		return string(r[:runes])
+	}
+	return s
 }
 
 type Settings struct {
@@ -192,8 +239,8 @@ func (l *StringList) UnmarshalJSON(content []byte) error {
 		}
 		return nil
 	}
-	var list []string
-	if err := json.Unmarshal(content, &list); err != nil {
+	var list []string // the raw value may keep a trailing comma
+	if err := sjson.UnmarshalContext(context.Background(), content, &list); err != nil {
 		return err
 	}
 	*l = list
@@ -202,12 +249,27 @@ func (l *StringList) UnmarshalJSON(content []byte) error {
 
 func (s *Store) settingsPath() string { return filepath.Join(s.Dir, "settings.json") }
 
-func (s *Store) LoadSettings() Settings {
+// ReadSettings reads settings.json. The file is edited by hand, so comments
+// and trailing commas are accepted, as in profiles. A missing file gives the
+// defaults; an unreadable or invalid one gives the defaults and the error.
+func (s *Store) ReadSettings() (Settings, error) {
 	settings := Settings{ImportWithTun: true}
 	content, err := os.ReadFile(s.settingsPath())
-	if err == nil {
-		_ = json.Unmarshal(content, &settings)
+	if errors.Is(err, os.ErrNotExist) {
+		return settings, nil
 	}
+	if err == nil {
+		err = sjson.UnmarshalContext(context.Background(), content, &settings)
+	}
+	if err != nil {
+		return Settings{ImportWithTun: true}, fmt.Errorf("settings.json: %w", err)
+	}
+	return settings, nil
+}
+
+// LoadSettings is ReadSettings that falls back to the defaults on errors.
+func (s *Store) LoadSettings() Settings {
+	settings, _ := s.ReadSettings()
 	return settings
 }
 

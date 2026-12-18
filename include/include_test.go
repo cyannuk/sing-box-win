@@ -75,13 +75,16 @@ func TestErrors(t *testing.T) {
 	write(t, dir, "a.json", `[{"$include": "b.json"}]`)
 	write(t, dir, "b.json", `[{"$include": "a.json"}]`)
 	write(t, dir, "bad.json", `[{"type": }]`)
+	write(t, dir, "two.json", "{\"tag\": \"a\"}\n{\"tag\": \"b\"}")
 	for name, tc := range map[string]struct{ profile, want string }{
-		"cycle":     {`{"outbounds": [{"$include": "a.json"}]}`, "include cycle"},
-		"missing":   {`{"outbounds": [{"$include": "nope.json"}]}`, "nope.json"},
-		"syntax":    {`{"outbounds": [{"$include": "bad.json"}]}`, "bad.json"},
-		"extra key": {`{"outbounds": [{"$include": "a.json", "tag": "x"}]}`, "only key"},
-		"not str":   {`{"outbounds": [{"$include": 1}]}`, "non-empty file path"},
-		"root":      {`{"$include": "a.json"}`, "whole profile"},
+		"cycle":      {`{"outbounds": [{"$include": "a.json"}]}`, "include cycle"},
+		"missing":    {`{"outbounds": [{"$include": "nope.json"}]}`, "nope.json"},
+		"syntax":     {`{"outbounds": [{"$include": "bad.json"}]}`, "bad.json"},
+		"extra key":  {`{"outbounds": [{"$include": "a.json", "tag": "x"}]}`, "only key"},
+		"not str":    {`{"outbounds": [{"$include": 1}]}`, "non-empty file path"},
+		"root":       {`{"$include": "a.json"}`, "whole profile"},
+		"two values": {`{"outbounds": [{"$include": "two.json"}]}`, "two.json"},
+		"trailing":   {`{"outbounds": [{"$include": "a.json"}]} x`, "invalid character"},
 	} {
 		_, err := Resolve([]byte(tc.profile), dir)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

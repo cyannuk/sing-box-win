@@ -147,8 +147,8 @@ func (a *App) speedTest(target core.SpeedTarget) {
 		return
 	}
 	// settings.json is edited by hand: take the test server as it is now.
-	configURL := a.store.LoadSettings().SpeedTestConfigURL
-	a.settings.SpeedTestConfigURL = configURL
+	a.reloadSettings()
+	configURL := a.settings.SpeedTestConfigURL
 	server := configURL
 	if server == "" {
 		server = "Apple (default)"

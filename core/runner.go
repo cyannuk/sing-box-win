@@ -80,6 +80,11 @@ func NeedsElevation(options option.Options) bool {
 type Runner struct {
 	Logs *LogBuffer
 
+	// op serializes Start and Stop: a Start racing another would leave the
+	// state of the loser over the winner's running core, and a Stop arriving
+	// while the core starts would find nothing to stop.
+	op sync.Mutex
+
 	mu       sync.Mutex
 	state    State
 	profile  string
@@ -122,8 +127,16 @@ func (r *Runner) setState(state State, profile string, err error) {
 // Start stops the running instance (if any) and starts the given profile.
 // It blocks until the core has started or failed.
 func (r *Runner) Start(profile string, options option.Options) (err error) {
-	r.Stop()
+	r.op.Lock()
+	defer r.op.Unlock()
+	r.stop()
 	r.setState(StateStarting, profile, nil)
+	ctx, cancel := context.WithCancel(Context(context.Background()))
+	defer func() {
+		if err != nil { // runs after the recover below has turned a panic into err
+			cancel()
+		}
+	}()
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			err = fmt.Errorf("core panic: %v\n%s", recovered, debug.Stack())
@@ -141,15 +154,12 @@ func (r *Runner) Start(profile string, options option.Options) (err error) {
 	} else {
 		r.Logs.SetLevel(log.LevelInfo)
 	}
-	ctx, cancel := context.WithCancel(Context(context.Background()))
 	instance, err := box.New(box.Options{Context: ctx, Options: options, PlatformLogWriter: r.Logs})
 	if err != nil {
-		cancel()
 		return E.Cause(err, "create core")
 	}
 	err = instance.Start()
 	if err != nil {
-		cancel()
 		return E.Cause(err, "start core")
 	}
 	r.mu.Lock()
@@ -162,9 +172,16 @@ func (r *Runner) Start(profile string, options option.Options) (err error) {
 	return nil
 }
 
-// Stop closes the running instance. A close that does not return within
+// Stop closes the running instance; while a profile starts, it waits for the
+// start and stops the result. A close that does not return within
 // C.FatalStopTimeout is abandoned (the process keeps running).
 func (r *Runner) Stop() {
+	r.op.Lock()
+	defer r.op.Unlock()
+	r.stop()
+}
+
+func (r *Runner) stop() {
 	r.mu.Lock()
 	instance, cancel, profile := r.instance, r.cancel, r.profile
 	r.instance, r.cancel, r.ctx, r.options = nil, nil, nil, option.Options{}

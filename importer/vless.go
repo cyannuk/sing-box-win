@@ -16,6 +16,7 @@ import (
 // ParseVLESS parses the Xray-style share link
 // vless://uuid@host:port?type=..&security=..#name.
 func ParseVLESS(link string) (Node, error) {
+	link, name := splitName(link)
 	u, err := url.Parse(link)
 	if err != nil {
 		return Node{}, err
@@ -72,7 +73,6 @@ func ParseVLESS(link string) (Node, error) {
 			return Node{}, err
 		}
 	}
-	name := strings.TrimSpace(u.Fragment)
 	if name == "" {
 		name = host
 	}
@@ -100,7 +100,7 @@ func vlessTLS(query url.Values) (map[string]any, error) {
 	if isTrue(query.Get("allowInsecure")) || isTrue(query.Get("insecure")) {
 		tls["insecure"] = true
 	}
-	fingerprint := query.Get("fp")
+	fingerprint := strings.ToLower(query.Get("fp")) // Xray accepts any case
 	if security == "reality" {
 		publicKey := query.Get("pbk")
 		if publicKey == "" {
@@ -114,7 +114,10 @@ func vlessTLS(query url.Values) (map[string]any, error) {
 		}
 	}
 	if fingerprint != "" && fingerprint != "none" {
-		if fingerprint == "random" || fingerprint == "randomized" {
+		// "random" (a random browser preset) and "randomized" (a synthetic
+		// hello) exist in the core as in Xray; HelloRandomizedNoALPN does not,
+		// randomized is the closest.
+		if fingerprint == "randomizednoalpn" {
 			fingerprint = "randomized"
 		}
 		tls["utls"] = map[string]any{"enabled": true, "fingerprint": fingerprint}

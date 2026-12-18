@@ -40,6 +40,8 @@ var awgKeys = map[string]struct {
 var ignoredInterfaceKeys = map[string]bool{
 	"listenport": true, "table": true, "preup": true, "postup": true, "predown": true,
 	"postdown": true, "saveconfig": true, "fwmark": true, "advancedsecurity": true,
+	// AmneziaWG 1.5 junk packets: no counterpart in the core.
+	"j1": true, "j2": true, "j3": true, "itime": true,
 }
 
 // ParseWireGuard parses a wg-quick / awg-quick .conf with exactly one peer.
@@ -65,6 +67,9 @@ func ParseWireGuard(text string) (Node, error) {
 				}
 			}
 			continue
+		}
+		if comment := strings.IndexByte(line, '#'); comment >= 0 { // as wg-quick: ${line%%\#*}
+			line = strings.TrimSpace(line[:comment])
 		}
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			section = strings.ToLower(strings.Trim(line, "[] "))
@@ -125,11 +130,12 @@ func parseInterfaceKey(endpoint map[string]any, key, value string, dns *string) 
 	case "privatekey":
 		endpoint["private_key"] = value
 	case "address":
-		prefixes, err := parsePrefixList(value, true)
+		prefixes, err := parsePrefixList(value)
 		if err != nil {
 			return err
 		}
-		endpoint["address"] = prefixes
+		existing, _ := endpoint["address"].([]string) // repeated lines add up, as in wg-quick
+		endpoint["address"] = append(existing, prefixes...)
 	case "mtu":
 		mtu, err := strconv.Atoi(value)
 		if err != nil || mtu < 576 || mtu > 65535 {
@@ -138,7 +144,7 @@ func parseInterfaceKey(endpoint map[string]any, key, value string, dns *string) 
 		endpoint["mtu"] = mtu
 	case "dns":
 		for _, server := range splitList(value) {
-			if net.ParseIP(server) != nil {
+			if *dns == "" && net.ParseIP(server) != nil { // the first address of all DNS lines
 				*dns = server
 				break
 			}
@@ -167,11 +173,12 @@ func parsePeerKey(peer map[string]any, key, value string) error {
 	case "presharedkey":
 		peer["pre_shared_key"] = value
 	case "allowedips":
-		prefixes, err := parsePrefixList(value, false)
+		prefixes, err := parsePrefixList(value)
 		if err != nil {
 			return err
 		}
-		peer["allowed_ips"] = prefixes
+		existing, _ := peer["allowed_ips"].([]string)
+		peer["allowed_ips"] = append(existing, prefixes...)
 	case "endpoint":
 		host, portText, err := net.SplitHostPort(value)
 		if err != nil {
@@ -184,6 +191,10 @@ func parsePeerKey(peer map[string]any, key, value string) error {
 		peer["address"] = host
 		peer["port"] = port
 	case "persistentkeepalive":
+		if strings.EqualFold(value, "off") {
+			delete(peer, "persistent_keepalive_interval")
+			return nil
+		}
 		converted, err := convertAWG('r', value)
 		if err != nil {
 			return err
@@ -230,7 +241,7 @@ func convertAWG(kind byte, value string) (any, error) {
 	}
 }
 
-func parsePrefixList(value string, hostAddress bool) ([]string, error) {
+func parsePrefixList(value string) ([]string, error) {
 	var result []string
 	for _, item := range splitList(value) {
 		if !strings.Contains(item, "/") {

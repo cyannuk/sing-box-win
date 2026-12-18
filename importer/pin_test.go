@@ -2,7 +2,6 @@ package importer_test
 
 import (
 	"context"
-	"encoding/json"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -12,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"math/big"
 	"net"
@@ -213,6 +213,19 @@ func TestResolvePinsCA(t *testing.T) {
 	otherCA := newCert(t, "Other CA", nil)
 	if err := coreHandshake(t, node, serveTLS(t, newCert(t, "server.test", &otherCA), otherCA.cert)); err == nil {
 		t.Fatal("core accepted another CA")
+	}
+
+	// allowInsecure in the link must not disable the pinned CA.
+	insecure := pinnedNode(t, port, "server.test", certHash(ca.cert))
+	tlsOf(insecure)["insecure"] = true
+	if err := importer.ResolvePins(context.Background(), &insecure, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tlsOf(insecure)["insecure"]; ok {
+		t.Fatalf("insecure kept with a pin: %v", tlsOf(insecure))
+	}
+	if err := coreHandshake(t, insecure, serveTLS(t, newCert(t, "server.test", &otherCA), otherCA.cert)); err == nil {
+		t.Fatal("core accepted another CA with allowInsecure")
 	}
 }
 

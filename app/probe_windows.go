@@ -34,10 +34,9 @@ func (a *App) startProbe() {
 	a.probeGeneration++
 	generation := a.probeGeneration
 	// settings.json is edited by hand: take check_* as they are now.
-	fresh := a.store.LoadSettings()
-	a.settings.CheckOutbound, a.settings.CheckInbound = fresh.CheckOutbound, fresh.CheckInbound
-	outbounds := append([]string(nil), fresh.CheckOutbound...)
-	inbounds := append([]string(nil), fresh.CheckInbound...)
+	a.reloadSettings()
+	outbounds := append([]string(nil), a.settings.CheckOutbound...)
+	inbounds := append([]string(nil), a.settings.CheckInbound...)
 	if len(outbounds)+len(inbounds) == 0 {
 		return
 	}

@@ -66,6 +66,9 @@ type App struct {
 	probeResults    map[string]error // last round: tag → nil when reachable
 	probeWarned     bool             // skipped check_* tags were logged
 
+	settingsLoaded bool   // settings.json was read successfully once
+	settingsError  string // the last settings.json error logged
+
 	// latency and speed checks from the menu (speed_windows.go), one at a time
 	speedCancel     context.CancelFunc
 	speedGeneration uint64
@@ -76,12 +79,12 @@ type App struct {
 func New(store *profile.Store, opts Options) *App {
 	logs := core.NewLogBuffer(5000)
 	a := &App{
-		opts:     opts,
-		store:    store,
-		settings: store.LoadSettings(),
-		logs:     logs,
-		runner:   core.NewRunner(logs),
+		opts:   opts,
+		store:  store,
+		logs:   logs,
+		runner: core.NewRunner(logs),
 	}
+	a.reloadSettings()
 	a.taskbarCreated, _ = win.RegisterWindowMessage("TaskbarCreated")
 	a.activateMsg, _ = win.RegisterWindowMessage(ActivateName)
 
@@ -224,8 +227,8 @@ func (a *App) onState(state core.State, profile string, err error) {
 }
 
 func (a *App) updateTray() {
-	if a.tray == nil {
-		return
+	if a.tray == nil || a.exiting || a.relaunching {
+		return // the icon is removed: Set would add it back
 	}
 	kind, tip := icon.Stopped, title+": остановлен"
 	switch a.state {
@@ -284,13 +287,16 @@ func (a *App) startProfile(name string) {
 		a.fail(name, err)
 		return
 	}
-	a.settings.LastProfile = name
-	a.saveSettings()
 	if core.NeedsElevation(options) && !sys.IsElevated() {
-		a.relaunchElevated(name)
+		a.relaunchElevated(name) // the elevated instance remembers the profile
 		return
 	}
+	a.settings.LastProfile = name
+	a.saveSettings()
 	a.logs.Append("[app] starting profile " + name)
+	// busy() at once: the runner's own state change arrives through post.
+	a.state, a.profile = core.StateStarting, name
+	a.updateTray()
 	go a.runner.Start(name, options)
 }
 
@@ -302,25 +308,25 @@ func (a *App) fail(name string, err error) {
 }
 
 // relaunchElevated replaces this process with an elevated one that starts
-// the TUN profile. The new instance waits for our single-instance mutex.
+// the TUN profile. The running profile is stopped only once the user has
+// accepted UAC: declining keeps the current connection. The new instance
+// waits up to 30 s for our single-instance mutex, so the ports are free by
+// the time it starts the core.
 func (a *App) relaunchElevated(name string) {
+	err := sys.RelaunchElevated("--elevated", "--data", a.store.Dir,
+		"--user-home", a.store.SSH.Home, "--user-name", a.store.SSH.User, "--start", name)
+	if err != nil {
+		if errors.Is(err, sys.ErrCancelled) {
+			err = errors.New("для TUN нужны права администратора, запрос UAC отклонён")
+		}
+		a.fail(name, err)
+		return
+	}
 	a.relaunching = true
+	a.tray.Remove()
 	go func() {
-		a.runner.Stop() // frees ports the new instance will bind
-		a.post(func() {
-			err := sys.RelaunchElevated("--elevated", "--data", a.store.Dir,
-				"--user-home", a.store.SSH.Home, "--user-name", a.store.SSH.User, "--start", name)
-			if err == nil {
-				a.tray.Remove()
-				a.wnd.Hwnd().DestroyWindow()
-				return
-			}
-			a.relaunching = false
-			if errors.Is(err, sys.ErrCancelled) {
-				err = errors.New("для TUN нужны права администратора, запрос UAC отклонён")
-			}
-			a.fail(name, err)
-		})
+		a.runner.Stop()
+		a.post(func() { a.wnd.Hwnd().DestroyWindow() })
 	}()
 }
 
@@ -361,10 +367,39 @@ func (a *App) exit() {
 	go a.runner.Stop() // onState(StateStopped) destroys the window
 }
 
-func (a *App) saveSettings() {
-	// Keep check_* edited by hand while the application runs.
-	fresh := a.store.LoadSettings()
+// reloadSettings takes the fields edited by hand (check_*,
+// speed_test_config_url) from settings.json as it is now. The first call, at
+// startup, takes the whole file. When the file cannot be read, the settings
+// in memory are kept, the error is logged and false is returned.
+func (a *App) reloadSettings() bool {
+	fresh, err := a.store.ReadSettings()
+	if err != nil {
+		if a.settingsError != err.Error() {
+			a.settingsError = err.Error()
+			a.logs.Append("[app] " + err.Error() + "; the file is left as is until it is fixed")
+		}
+		if !a.settingsLoaded {
+			a.settings = fresh // the defaults
+		}
+		return false
+	}
+	a.settingsError = ""
+	if !a.settingsLoaded {
+		a.settings, a.settingsLoaded = fresh, true
+		return true
+	}
 	a.settings.CheckOutbound, a.settings.CheckInbound = fresh.CheckOutbound, fresh.CheckInbound
+	a.settings.SpeedTestConfigURL = fresh.SpeedTestConfigURL
+	return true
+}
+
+// saveSettings writes the settings changed from the menu. An invalid
+// settings.json is not overwritten: it would lose what the user wrote there.
+func (a *App) saveSettings() {
+	if !a.reloadSettings() {
+		a.tray.Notify(title, "settings.json содержит ошибку, настройка не сохранена (подробности в журнале).", true)
+		return
+	}
 	if err := a.store.SaveSettings(a.settings); err != nil {
 		a.logs.Append("[app] save settings: " + err.Error())
 	}

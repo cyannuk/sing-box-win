@@ -162,3 +162,64 @@ func TestCamelToSnake(t *testing.T) {
 		t.Errorf("got %v", transport)
 	}
 }
+
+func TestWireGuardWgQuickSyntax(t *testing.T) {
+	conf := `[interface]
+PrivateKey = cGxhY2Vob2xkZXJwbGFjZWhvbGRlcnBsYWNlaG9sZGU= # key
+Address = 10.0.0.2/32  # IPv4
+Address = fd00::2/128
+DNS = 10.0.0.1
+DNS = 1.1.1.1
+J1 = <b 0x01>
+J2 = <b 0x02>
+J3 = <b 0x03>
+Itime = 60
+
+[Peer]
+PublicKey = cGxhY2Vob2xkZXJwbGFjZWhvbGRlcnBsYWNlaG9sZGU=
+AllowedIPs = 0.0.0.0/0
+AllowedIPs = ::/0
+Endpoint = 203.0.113.30:51820
+PersistentKeepalive = off
+`
+	result, err := importer.Parse(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := result.Nodes[0]
+	peer := node.Options["peers"].([]map[string]any)[0]
+	address, _ := json.Marshal(node.Options["address"])
+	allowed, _ := json.Marshal(peer["allowed_ips"])
+	if string(address) != `["10.0.0.2/32","fd00::2/128"]` || string(allowed) != `["0.0.0.0/0","::/0"]` ||
+		node.DNS != "10.0.0.1" || node.Options["private_key"] != "cGxhY2Vob2xkZXJwbGFjZWhvbGRlcnBsYWNlaG9sZGU=" {
+		t.Fatalf("address %s, allowed_ips %s, dns %q, key %q", address, allowed, node.DNS, node.Options["private_key"])
+	}
+	if _, ok := peer["persistent_keepalive_interval"]; ok {
+		t.Fatalf("keepalive off kept: %v", peer)
+	}
+	checkProfile(t, node, false)
+}
+
+func TestVLESSFingerprintAndName(t *testing.T) {
+	const base = "vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls&fp="
+	for fp, want := range map[string]string{
+		"Chrome": "chrome", "random": "random", "randomized": "randomized", "randomizednoalpn": "randomized",
+	} {
+		node, err := importer.ParseVLESS(base + fp + "#Speed 50% off")
+		if err != nil {
+			t.Fatalf("%s: %v", fp, err)
+		}
+		utls := node.Options["tls"].(map[string]any)["utls"].(map[string]any)
+		if utls["fingerprint"] != want {
+			t.Errorf("fp=%s: %v, want %s", fp, utls["fingerprint"], want)
+		}
+		if node.Name != "Speed 50% off" {
+			t.Errorf("name = %q", node.Name)
+		}
+		checkProfile(t, node, false)
+	}
+	node, err := importer.ParseSSH("ssh://root:pw@198.51.100.4#a%20b 100%")
+	if err != nil || node.Name != "a%20b 100%" {
+		t.Fatalf("ssh name %q: %v", node.Name, err)
+	}
+}

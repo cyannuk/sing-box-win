@@ -4,13 +4,13 @@ import (
 	"errors"
 	"net/url"
 	"strconv"
-	"strings"
 )
 
 // ParseSSH parses ssh://user[:password]@host[:port][?params][#name].
 // Supported params: private_key_path, private_key_passphrase, host_key
 // (repeatable), client_version.
 func ParseSSH(link string) (Node, error) {
+	link, name := splitName(link)
 	u, err := url.Parse(link)
 	if err != nil {
 		return Node{}, err
@@ -44,11 +44,10 @@ func ParseSSH(link string) (Node, error) {
 	if keys := query["host_key"]; len(keys) > 0 {
 		options["host_key"] = keys
 	}
-	name := u.Fragment
 	if name == "" {
 		name = host
 	}
-	return Node{Name: strings.TrimSpace(name), Options: options}, nil
+	return Node{Name: name, Options: options}, nil
 }
 
 func setString(options map[string]any, key, value string) {

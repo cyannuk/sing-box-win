@@ -119,6 +119,10 @@ func ResolvePins(ctx context.Context, node *Node, dial DialFunc) error {
 		return fmt.Errorf("pcs: no certificate of %s matches the pin (the server's certificate is %s)", address, hex.EncodeToString(leafHash[:]))
 	}
 
+	// The pin replaces allowInsecure: with insecure the core skips the chain
+	// check, and a CA pin would verify nothing (a leaf pin is checked anyway).
+	delete(converted, "insecure")
+
 	options := make(map[string]any, len(node.Options))
 	for key, value := range node.Options {
 		options[key] = value
