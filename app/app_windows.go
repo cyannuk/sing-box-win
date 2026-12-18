@@ -276,7 +276,7 @@ func (a *App) startProfile(name string) {
 	}
 	a.settings.LastProfile = name
 	a.saveSettings()
-	if core.HasTun(options) && !sys.IsElevated() {
+	if core.NeedsElevation(options) && !sys.IsElevated() {
 		a.relaunchElevated(name)
 		return
 	}

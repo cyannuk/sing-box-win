@@ -58,10 +58,18 @@ func Check(content []byte) error {
 	return instance.Close()
 }
 
-// HasTun reports whether the profile declares a tun inbound (needs elevation).
-func HasTun(options option.Options) bool {
+// NeedsElevation reports whether the profile creates a network interface,
+// which on Windows takes administrator rights: a tun inbound (whatever its
+// stack), or a wireguard endpoint with "system": true. A userspace wireguard
+// endpoint (the default) runs on gVisor and needs none.
+func NeedsElevation(options option.Options) bool {
 	for _, inbound := range options.Inbounds {
 		if inbound.Type == C.TypeTun {
+			return true
+		}
+	}
+	for _, endpoint := range options.Endpoints {
+		if wg, ok := endpoint.Options.(*option.WireGuardEndpointOptions); ok && wg.System {
 			return true
 		}
 	}

@@ -69,8 +69,8 @@ func checkProfile(t *testing.T, node importer.Node, tun bool) {
 	if err != nil {
 		t.Fatalf("parse: %v\n%s", err, content)
 	}
-	if core.HasTun(options) != tun {
-		t.Fatalf("HasTun = %v, want %v", !tun, tun)
+	if core.NeedsElevation(options) != tun {
+		t.Fatalf("NeedsElevation = %v, want %v", !tun, tun)
 	}
 	if !tun { // creating a TUN inbound needs privileges on the test host
 		if err := core.Check(content); err != nil {
