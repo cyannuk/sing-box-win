@@ -119,6 +119,25 @@ func joinArgs(args []string) string {
 
 const AutostartArg = "--autostart"
 
+// AutostartOptions say whom autostart is for and how to start.
+type AutostartOptions struct {
+	// UserSID is the account the logon task runs for; an elevated instance
+	// may run as another administrator (over-the-shoulder UAC), so it gets
+	// the SID of the user who started the application. Empty: this process.
+	UserSID string
+	// Args follow AutostartArg: the data directory and the ssh user.
+	Args []string
+}
+
+// CurrentUserSID is the SID of the account this process runs as.
+func CurrentUserSID() string {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return ""
+	}
+	return user.User.Sid.String()
+}
+
 func AutostartEnabled() bool {
 	if key, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE); err == nil {
 		defer key.Close()
@@ -134,7 +153,7 @@ func AutostartIsTask() bool {
 	return schtasks("/Query", "/TN", AppName) == nil
 }
 
-func SetAutostart(enable bool) error {
+func SetAutostart(enable bool, options AutostartOptions) error {
 	if !enable {
 		var errs []error
 		if key, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
@@ -154,8 +173,13 @@ func SetAutostart(enable bool) error {
 	if err != nil {
 		return err
 	}
+	args := joinArgs(append([]string{AutostartArg}, options.Args...))
 	if IsElevated() {
-		if err := createLogonTask(exe); err != nil {
+		userSID := options.UserSID
+		if userSID == "" {
+			userSID = CurrentUserSID()
+		}
+		if err := createLogonTask(exe, args, userSID); err != nil {
 			return err
 		}
 		_ = removeRunValue()
@@ -166,7 +190,7 @@ func SetAutostart(enable bool) error {
 		return err
 	}
 	defer key.Close()
-	return key.SetStringValue(AppName, windows.EscapeArg(exe)+" "+AutostartArg)
+	return key.SetStringValue(AppName, windows.EscapeArg(exe)+" "+args)
 }
 
 func removeRunValue() error {
@@ -178,8 +202,13 @@ func removeRunValue() error {
 	return key.DeleteValue(AppName)
 }
 
-func createLogonTask(exe string) error {
-	user := os.Getenv("USERDOMAIN") + `\` + os.Getenv("USERNAME")
+// createLogonTask registers the elevated logon task for the account with
+// userSID (the task XML accepts a SID as UserId).
+func createLogonTask(exe, args, userSID string) error {
+	user := userSID
+	if user == "" {
+		user = os.Getenv("USERDOMAIN") + `\` + os.Getenv("USERNAME")
+	}
 	xml := `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <Triggers>
@@ -202,7 +231,7 @@ func createLogonTask(exe string) error {
   <Actions Context="Author">
     <Exec>
       <Command>` + xmlEscape(exe) + `</Command>
-      <Arguments>` + AutostartArg + `</Arguments>
+      <Arguments>` + xmlEscape(args) + `</Arguments>
     </Exec>
   </Actions>
 </Task>`

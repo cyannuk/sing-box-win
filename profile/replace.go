@@ -2,6 +2,7 @@ package profile
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,8 +87,12 @@ func ReplaceNode(content []byte, tag string, node importer.Node) ([]byte, error)
 		return nil, fmt.Errorf("outbound %q of type %s cannot be replaced", tag, old.Type)
 	}
 
-	oldValues, err := sjson.UnmarshalExtended[map[string]any](content[old.value.start:old.value.end])
-	if err != nil {
+	// Numbers stay sing's json.Number (written back by its encoder in
+	// formatObject): float64 would round integers beyond 2^53.
+	var oldValues map[string]any
+	decoder := sjson.NewDecoderContext(context.Background(), bytes.NewReader(content[old.value.start:old.value.end]))
+	decoder.UseNumber()
+	if err := decoder.Decode(&oldValues); err != nil {
 		return nil, err
 	}
 	values := make(map[string]any, len(node.Options)+4)
@@ -226,11 +231,18 @@ type edit struct {
 	text       string
 }
 
+// splice applies edits; inserted text takes the file's line endings, so a
+// CRLF file stays CRLF.
 func splice(content []byte, edits ...edit) []byte {
+	crlf := bytes.Contains(content, []byte("\r\n"))
 	sort.Slice(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
 	result := append([]byte(nil), content...)
 	for _, e := range edits {
-		result = append(result[:e.start], append([]byte(e.text), result[e.end:]...)...)
+		text := e.text
+		if crlf {
+			text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
+		}
+		result = append(result[:e.start], append([]byte(text), result[e.end:]...)...)
 	}
 	return result
 }
@@ -307,11 +319,13 @@ func formatObject(values map[string]any, base, unit string) (string, error) {
 	var b strings.Builder
 	b.WriteString("{\n")
 	for i, key := range keys {
-		var buf bytes.Buffer
-		encoder := json.NewEncoder(&buf)
+		var raw, buf bytes.Buffer
+		encoder := sjson.NewEncoder(&raw) // knows sing's json.Number
 		encoder.SetEscapeHTML(false)
-		encoder.SetIndent(base+unit, unit)
 		if err := encoder.Encode(values[key]); err != nil {
+			return "", fmt.Errorf("%s: %w", key, err)
+		}
+		if err := json.Indent(&buf, raw.Bytes(), base+unit, unit); err != nil {
 			return "", fmt.Errorf("%s: %w", key, err)
 		}
 		name, _ := json.Marshal(key)

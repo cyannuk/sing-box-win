@@ -223,3 +223,10 @@ func TestVLESSFingerprintAndName(t *testing.T) {
 		t.Fatalf("ssh name %q: %v", node.Name, err)
 	}
 }
+
+func TestXHTTPDownloadSettingsRejected(t *testing.T) {
+	_, err := importer.ParseVLESS(`vless://11111111-2222-3333-4444-555555555555@example.com:443?type=xhttp&security=tls&extra=%7B%22downloadSettings%22%3A%7B%22address%22%3A%22dl.example.com%22%7D%7D`)
+	if err == nil || !strings.Contains(err.Error(), "downloadSettings") {
+		t.Fatalf("%v", err)
+	}
+}

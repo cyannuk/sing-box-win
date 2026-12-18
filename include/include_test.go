@@ -151,3 +151,17 @@ func TestIncludeTags(t *testing.T) {
 		t.Error("extra key must fail")
 	}
 }
+
+func TestNumbersExact(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "out.json", `{"type": "direct", "tag": "d", "routing_mark": 9007199254740993}`)
+	result, err := Resolve([]byte(`{"x": 12345678901234567890, "f": 1.5, "outbounds": [{"$include": "out.json"}], /* c */}  // end`), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"9007199254740993", "12345678901234567890", "1.5"} {
+		if !strings.Contains(string(result), want) {
+			t.Errorf("%s lost: %s", want, result)
+		}
+	}
+}

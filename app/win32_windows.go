@@ -24,7 +24,6 @@ const (
 	mfChecked   = 0x0008
 	mfPopup     = 0x0010
 	mfSeparator = 0x0800
-	mfDefault   = 0x1000 // MFS_DEFAULT, applied through SetMenuDefaultItem instead
 
 	msgfltAllow = 1
 )

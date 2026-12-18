@@ -35,6 +35,7 @@ const (
 // Options are the command line decisions passed from main.
 type Options struct {
 	StartProfile string // --start: start this profile right away
+	UserSID      string // the user who started the application, for autostart
 }
 
 type App struct {
@@ -66,6 +67,11 @@ type App struct {
 	probeResults    map[string]error // last round: tag → nil when reachable
 	probeWarned     bool             // skipped check_* tags were logged
 
+	stateChanges uint64 // counts onState calls; a menu built before one is stale
+
+	autostart      bool // cached sys.AutostartEnabled
+	autostartKnown bool // false while it is being queried or changed
+
 	settingsLoaded bool   // settings.json was read successfully once
 	settingsError  string // the last settings.json error logged
 
@@ -77,7 +83,7 @@ type App struct {
 }
 
 func New(store *profile.Store, opts Options) *App {
-	logs := core.NewLogBuffer(5000)
+	logs := core.NewLogBuffer(logLines)
 	a := &App{
 		opts:   opts,
 		store:  store,
@@ -179,6 +185,7 @@ func (a *App) events() {
 		}
 	})
 	on.WmDestroy(func() {
+		a.log.destroyed()
 		if a.tray != nil {
 			a.tray.Destroy()
 		}
@@ -188,6 +195,7 @@ func (a *App) events() {
 
 // startup runs once the window exists.
 func (a *App) startup() {
+	a.refreshAutostart()
 	names, _ := a.store.List()
 	switch {
 	case a.opts.StartProfile != "":
@@ -203,6 +211,7 @@ func (a *App) startup() {
 
 func (a *App) onState(state core.State, profile string, err error) {
 	a.state, a.profile = state, profile
+	a.stateChanges++
 	if state == core.StateRunning {
 		a.startProbe()
 	} else {
@@ -313,8 +322,7 @@ func (a *App) fail(name string, err error) {
 // waits up to 30 s for our single-instance mutex, so the ports are free by
 // the time it starts the core.
 func (a *App) relaunchElevated(name string) {
-	err := sys.RelaunchElevated("--elevated", "--data", a.store.Dir,
-		"--user-home", a.store.SSH.Home, "--user-name", a.store.SSH.User, "--start", name)
+	err := sys.RelaunchElevated(append(a.userArgs(), "--elevated", "--user-sid", a.opts.UserSID, "--start", name)...)
 	if err != nil {
 		if errors.Is(err, sys.ErrCancelled) {
 			err = errors.New("для TUN нужны права администратора, запрос UAC отклонён")
@@ -419,10 +427,40 @@ func (a *App) editProfile(name string) {
 	go cmd.Wait()
 }
 
+// userArgs make another instance (elevated, at logon) use this one's data
+// directory and ssh user.
+func (a *App) userArgs() []string {
+	return []string{"--data", a.store.Dir, "--user-home", a.store.SSH.Home, "--user-name", a.store.SSH.User}
+}
+
+// refreshAutostart queries the autostart state off the UI thread: the
+// scheduled task is checked by running schtasks.exe, too slow for every
+// menu opening.
+func (a *App) refreshAutostart() {
+	a.autostartKnown = false
+	go func() {
+		enabled := sys.AutostartEnabled()
+		a.post(func() { a.autostart, a.autostartKnown = enabled, true })
+	}()
+}
+
 func (a *App) toggleAutostart() {
-	if err := sys.SetAutostart(!sys.AutostartEnabled()); err != nil {
-		a.tray.Notify("Автозапуск", err.Error(), true)
+	if !a.autostartKnown {
+		return
 	}
+	enable := !a.autostart
+	a.autostartKnown = false // grayed until the change is done
+	options := sys.AutostartOptions{UserSID: a.opts.UserSID, Args: a.userArgs()}
+	go func() {
+		err := sys.SetAutostart(enable, options)
+		enabled := sys.AutostartEnabled()
+		a.post(func() {
+			a.autostart, a.autostartKnown = enabled, true
+			if err != nil {
+				a.tray.Notify("Автозапуск", err.Error(), true)
+			}
+		})
+	}()
 }
 
 // --- import ------------------------------------------------------------------

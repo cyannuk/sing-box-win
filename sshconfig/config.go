@@ -25,15 +25,26 @@ type Env struct {
 
 func (e Env) sshDir() string { return filepath.Join(e.Home, ".ssh") }
 
+// Markers in Config.lines; keywords are lower-case words, so they cannot clash.
+const (
+	keyFile         = "\x00file"          // a top-level file starts: every host matches again
+	keyIncludeBegin = "\x00include-begin" // an included file starts
+	keyIncludeEnd   = "\x00include-end"   // it ends: the including block is back
+)
+
 type line struct {
-	key    string // lower-case keyword
+	key    string // lower-case keyword or a marker
 	values []string
 	file   string
 	number int
 }
 
-// Config is a flattened ssh_config: Include directives are expanded inline,
-// so Host blocks inside included files keep OpenSSH's semantics.
+// Config is a flattened ssh_config: Include directives are expanded inline
+// between markers, so that Lookup follows OpenSSH (readconf.c): an included
+// file is read in the state of the including block (nothing in it applies
+// when that block does not match, whatever its Host lines say), and that
+// state is restored after it. ~/.ssh/config and the system file are read
+// independently, each starting with every host matching.
 type Config struct {
 	lines    []line
 	Warnings []string
@@ -43,10 +54,12 @@ type Config struct {
 // are not an error: an empty config resolves every alias to itself.
 func Load(env Env) (*Config, error) {
 	c := &Config{}
+	c.lines = append(c.lines, line{key: keyFile})
 	if err := c.readFile(filepath.Join(env.sshDir(), "config"), env.sshDir(), env, 0); err != nil {
 		return nil, err
 	}
 	if env.SystemDir != "" {
+		c.lines = append(c.lines, line{key: keyFile})
 		if err := c.readFile(filepath.Join(env.SystemDir, "ssh_config"), env.SystemDir, env, 0); err != nil {
 			return nil, err
 		}
@@ -88,9 +101,11 @@ func (c *Config) readFile(path, includeBase string, env Env, depth int) error {
 					return fmt.Errorf("%s:%d: %w", path, number, err)
 				}
 				for _, match := range matches {
+					c.lines = append(c.lines, line{key: keyIncludeBegin, file: path, number: number})
 					if err := c.readFile(match, includeBase, env, depth+1); err != nil {
 						return err
 					}
+					c.lines = append(c.lines, line{key: keyIncludeEnd, file: path, number: number})
 				}
 			}
 			continue
@@ -167,10 +182,27 @@ func (h *Host) Has(keyword string) bool {
 func (c *Config) Lookup(alias string) (host *Host, found bool) {
 	host = &Host{Alias: alias, options: map[string][]string{}}
 	active := true // lines before the first Host/Match apply to every host
+	// Included files being read: the state to restore after each, and
+	// whether it was read from a block that does not match (never-match).
+	type includeState struct{ active, never bool }
+	var stack []includeState
+	never := false
 	for _, l := range c.lines {
 		switch l.key {
+		case keyFile:
+			active, never, stack = true, false, nil
+			continue
+		case keyIncludeBegin:
+			stack = append(stack, includeState{active, never})
+			never = never || !active
+			continue
+		case keyIncludeEnd:
+			if n := len(stack); n > 0 {
+				active, never, stack = stack[n-1].active, stack[n-1].never, stack[:n-1]
+			}
+			continue
 		case "host":
-			active = matchHost(alias, l.values)
+			active = !never && matchHost(alias, l.values)
 			if active && !(len(l.values) == 1 && l.values[0] == "*") {
 				found = true
 			}

@@ -202,6 +202,11 @@ func mergeXHTTPExtra(transport map[string]any, extra string) error {
 	if err := json.Unmarshal([]byte(extra), &raw); err != nil {
 		return err
 	}
+	// A separate download server changes where the traffic goes: dropping
+	// it would import a node that connects, but not the way the link says.
+	if download, _ := raw["downloadSettings"].(map[string]any); len(download) > 0 {
+		return errors.New("xhttp extra.downloadSettings (a separate download server) is not supported by the core")
+	}
 	converted := convertStruct(raw, reflect.TypeFor[option.V2RayXHTTPOptions]())
 	for key, value := range converted {
 		transport[key] = value

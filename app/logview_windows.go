@@ -4,6 +4,7 @@ package app
 
 import (
 	"strings"
+	"unicode/utf16"
 
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
@@ -13,9 +14,13 @@ import (
 )
 
 const (
+	logLines     = 5000 // kept by the log buffer
 	logTimerID   = 1
 	logTimerMs   = 400
-	maxEditChars = 4 << 20 // reload from the buffer beyond this
+	maxEditChars = 4 << 20 // UTF-16 units; reload from the buffer beyond this
+	// The window is reloaded from the buffer once it holds a quarter more
+	// lines than the buffer, so it shows about the last logLines lines.
+	maxEditLines = logLines + logLines/4
 )
 
 // logView is the content of the main window: a read-only log and two buttons.
@@ -27,7 +32,8 @@ type logView struct {
 	clear *ui.Button
 	font  win.HFONT
 	seq   uint64
-	chars int
+	chars int // UTF-16 units in the edit control
+	lines int // lines in the edit control
 }
 
 func newLogView(wnd *ui.Main, logs *core.LogBuffer) *logView {
@@ -61,7 +67,7 @@ func (v *logView) events() {
 	v.clear.On().BnClicked(func() {
 		v.logs.Clear()
 		v.edit.SetText("")
-		v.seq, v.chars = 0, 0
+		v.seq, v.chars, v.lines = 0, 0, 0
 	})
 }
 
@@ -75,6 +81,14 @@ func (v *logView) created() {
 	if font, err := win.CreateFontIndirect(&lf); err == nil {
 		v.font = font
 		v.edit.Hwnd().SendMessage(co.WM_SETFONT, win.WPARAM(font), 1)
+	}
+}
+
+// destroyed is called from WM_DESTROY.
+func (v *logView) destroyed() {
+	if v.font != 0 {
+		_ = v.font.DeleteObject()
+		v.font = 0
 	}
 }
 
@@ -98,8 +112,8 @@ func (v *logView) refresh() {
 	if len(lines) == 0 && !reset {
 		return
 	}
-	text := strings.Join(lines, "\r\n")
-	if reset || v.chars+len(text) > maxEditChars {
+	text := strings.Join(lines, "\r\n") + "\r\n"
+	if reset || v.chars+utf16Len(text) > maxEditChars || v.lines+len(lines) > maxEditLines {
 		all, next, _ := v.logs.Since(0)
 		v.seq = next
 		text = strings.Join(all, "\r\n")
@@ -107,16 +121,24 @@ func (v *logView) refresh() {
 			text += "\r\n"
 		}
 		v.edit.SetText(text)
-		v.chars = len(text)
+		v.chars, v.lines = utf16Len(text), len(all)
 		v.scrollToEnd()
 		return
 	}
-	text += "\r\n"
 	hEdit := v.edit.Hwnd()
 	length, _ := hEdit.GetWindowTextLength()
 	hEdit.SendMessage(co.EM_SETSEL, win.WPARAM(length), win.LPARAM(length))
 	sendText(hEdit, co.EM_REPLACESEL, 0, text)
-	v.chars += len(text)
+	v.chars += utf16Len(text)
+	v.lines += len(lines)
+}
+
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
 }
 
 func (v *logView) scrollToEnd() {

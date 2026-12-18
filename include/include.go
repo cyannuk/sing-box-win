@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,13 +214,59 @@ func unwrapPathError(err error) error {
 	return err
 }
 
-// decodeOne is badjson.Decode that also rejects anything after the first value:
-// badjson stops there, so a fragment of two objects would silently lose the
-// second.
+// decodeOne decodes content into badjson values like badjson.Decode, with
+// two differences: numbers stay json.Number, so integers beyond 2^53 are
+// written back exactly, and anything after the first value is an error
+// (badjson stops there, so a fragment of two objects would lose the second).
 func decodeOne(ctx context.Context, content []byte) (any, error) {
-	var whole any
-	if err := json.UnmarshalContext(ctx, content, &whole); err != nil {
+	decoder := json.NewDecoderContext(ctx, bytes.NewReader(content))
+	decoder.UseNumber()
+	value, err := decodeValue(decoder)
+	if err != nil {
 		return nil, err
 	}
-	return badjson.Decode(ctx, content)
+	if token, err := decoder.Token(); err != io.EOF {
+		if err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("unexpected %v after the JSON value", token)
+	}
+	return value, nil
+}
+
+func decodeValue(decoder *json.Decoder) (any, error) {
+	token, err := decoder.Token()
+	if err != nil {
+		return nil, err
+	}
+	switch token {
+	case json.Delim('{'):
+		object := new(badjson.JSONObject)
+		for decoder.More() {
+			key, err := decoder.Token()
+			if err != nil {
+				return nil, err
+			}
+			name, _ := key.(string)
+			value, err := decodeValue(decoder)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+			object.Put(name, value)
+		}
+		_, err = decoder.Token() // '}'
+		return object, err
+	case json.Delim('['):
+		array := badjson.JSONArray{}
+		for decoder.More() {
+			value, err := decodeValue(decoder)
+			if err != nil {
+				return nil, err
+			}
+			array = append(array, value)
+		}
+		_, err = decoder.Token() // ']'
+		return array, err
+	}
+	return token, nil
 }

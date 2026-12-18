@@ -50,6 +50,7 @@ func (a *App) showMenu() {
 
 	names, _ := a.store.List()
 	busy := a.busy()
+	built := a.stateChanges
 
 	status := "Остановлен"
 	switch a.state {
@@ -96,7 +97,7 @@ func (a *App) showMenu() {
 	appendMenu(menu, mfString|flagIf(a.settings.ImportWithTun, mfChecked), cmdImportWithTun, "Импортировать с TUN")
 	appendMenu(menu, mfSeparator, 0, "")
 	appendMenu(menu, mfString, cmdLogs, "Журнал")
-	appendMenu(menu, mfString|flagIf(sys.AutostartEnabled(), mfChecked), cmdAutostart, "Запускать при входе в Windows")
+	appendMenu(menu, mfString|flagIf(a.autostart, mfChecked)|flagIf(!a.autostartKnown, mfGrayed), cmdAutostart, "Запускать при входе в Windows")
 	appendMenu(menu, mfString|flagIf(a.settings.StartOnLaunch, mfChecked), cmdStartOnLaunch, "Подключаться при запуске")
 	appendMenu(menu, mfSeparator, 0, "")
 	appendMenu(menu, mfString, cmdExit, "Выход")
@@ -106,7 +107,18 @@ func (a *App) showMenu() {
 	hWnd.SetForegroundWindow() // otherwise the menu does not close on outside clicks
 	cmd, _ := menu.TrackPopupMenu(co.TPM_RETURNCMD|co.TPM_NONOTIFY|co.TPM_RIGHTBUTTON|align, x, y, hWnd)
 	_ = hWnd.PostMessage(co.WM_NULL, 0, 0)
+	// The modal menu loop still runs posted work: the core may have stopped,
+	// failed or restarted while the menu was open, and the items that act on
+	// it describe the old state.
+	if a.stateChanges != built && dependsOnState(cmd) {
+		return
+	}
 	a.command(cmd, names, current, nodes, speed)
+}
+
+func dependsOnState(cmd int) bool {
+	return cmd == cmdToggle || cmd == cmdRestart || cmd == cmdLatencyAll || cmd == cmdSpeedStop ||
+		cmd >= cmdProfileBase
 }
 
 func (a *App) command(cmd int, names []string, current string, nodes []profile.Node, speed []core.SpeedTarget) {

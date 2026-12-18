@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"sync"
@@ -84,6 +85,10 @@ type Runner struct {
 	// state of the loser over the winner's running core, and a Stop arriving
 	// while the core starts would find nothing to stop.
 	op sync.Mutex
+	// abandoned is set when a core did not close in time: it may still hold
+	// the cache file, its ports and the TUN, so a new core would fail with
+	// an obscure error. Guarded by op.
+	abandoned bool
 
 	mu       sync.Mutex
 	state    State
@@ -131,6 +136,12 @@ func (r *Runner) Start(profile string, options option.Options) (err error) {
 	defer r.op.Unlock()
 	r.stop()
 	r.setState(StateStarting, profile, nil)
+	if r.abandoned {
+		err = errors.New("the previous core did not stop in time and may still hold its ports, cache file and TUN: restart sing-box-win")
+		r.Logs.Append("[app] start failed: " + err.Error())
+		r.setState(StateStopped, profile, err)
+		return err
+	}
 	ctx, cancel := context.WithCancel(Context(context.Background()))
 	defer func() {
 		if err != nil { // runs after the recover below has turned a panic into err
@@ -206,6 +217,7 @@ func (r *Runner) stop() {
 			r.Logs.Append("[app] close: " + err.Error())
 		}
 	case <-time.After(C.FatalStopTimeout):
+		r.abandoned = true
 		r.Logs.Append("[app] core did not close in time")
 	}
 	r.setState(StateStopped, profile, nil)

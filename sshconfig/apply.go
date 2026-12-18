@@ -170,17 +170,19 @@ func resolve(config *Config, env Env, alias string, outbound *badjson.JSONObject
 		if err != nil {
 			return nil, nil, err
 		}
-		lookupName := hostname
-		if alias := host.Get("hostkeyalias"); alias != "" {
-			lookupName = alias
+		// OpenSSH lowercases the name, and takes HostKeyAlias as written,
+		// without the port (get_hostfile_hostname_ipaddr).
+		lookupName, lookupPort := strings.ToLower(hostname), port
+		if keyAlias := host.Get("hostkeyalias"); keyAlias != "" {
+			lookupName, lookupPort = strings.ToLower(keyAlias), 22
 		}
-		keys, err := hostKeys(files, lookupName, port)
+		keys, err := hostKeys(files, lookupName, lookupPort)
 		if err != nil {
 			return nil, nil, err
 		}
 		if len(keys) == 0 {
 			return nil, nil, fmt.Errorf("no key for %s in known_hosts (%s): connect once with `ssh %s` to record it, or set host_key in the profile",
-				knownHostName(lookupName, port), strings.Join(files, ", "), alias)
+				knownHostName(lookupName, lookupPort), strings.Join(files, ", "), alias)
 		}
 		fields = append(fields, field{"host_key", keys})
 	}

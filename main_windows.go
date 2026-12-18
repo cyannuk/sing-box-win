@@ -33,7 +33,8 @@ func main() {
 	dataDir := flag.String("data", "", "data directory (default %APPDATA%\\sing-box-win)")
 	userHome := flag.String("user-home", "", "home directory with .ssh (default: current user)")
 	userName := flag.String("user-name", "", "local user name for ssh (default: current user)")
-	flag.Bool("autostart", false, "launched at logon")
+	userSID := flag.String("user-sid", "", "account of the user who started the application (set by the unelevated instance)")
+	flag.Bool("autostart", false, "launched at logon") // accepted; autostart starts like any launch
 	flag.Parse()
 
 	wait := time.Duration(0)
@@ -59,7 +60,10 @@ func main() {
 	if err := os.Chdir(store.Dir); err != nil {
 		fatal(err)
 	}
-	app.New(store, app.Options{StartProfile: *start}).Run()
+	if *userSID == "" {
+		*userSID = sys.CurrentUserSID()
+	}
+	app.New(store, app.Options{StartProfile: *start, UserSID: *userSID}).Run()
 }
 
 // sshEnv describes whose OpenSSH files fill ssh outbounds. The elevated

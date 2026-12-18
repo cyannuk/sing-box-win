@@ -188,3 +188,22 @@ func TestReplaceNodeRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestReplaceNodeCRLFAndNumbers(t *testing.T) {
+	content := strings.ReplaceAll(`{
+  "outbounds": [
+    {"type": "ssh", "tag": "vps", "server": "old.example.com", "user": "u", "password": "p", "routing_mark": 9007199254740993}
+  ],
+  "endpoints": []
+}`, "\n", "\r\n")
+	out, err := profile.ReplaceNode([]byte(content), "vps", link(t, vlessLink))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(out), "\n") != strings.Count(string(out), "\r\n") {
+		t.Errorf("mixed line endings:\n%q", out)
+	}
+	if !strings.Contains(string(out), `"routing_mark": 9007199254740993`) {
+		t.Errorf("routing_mark changed:\n%s", out)
+	}
+}

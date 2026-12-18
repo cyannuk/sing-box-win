@@ -25,7 +25,8 @@ func knownHostName(host string, port int) string {
 // authorized_keys format. Revoked keys are removed; @cert-authority lines
 // are ignored (the core can only pin plain host keys).
 func hostKeys(files []string, host string, port int) ([]string, error) {
-	name := knownHostName(host, port)
+	// Hashed entries are HMACs of the lowercase name, as ssh writes them.
+	name := knownHostName(strings.ToLower(host), port)
 	var keys []ssh.PublicKey
 	var revoked []ssh.PublicKey
 	for _, path := range files {

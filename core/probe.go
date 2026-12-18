@@ -23,6 +23,9 @@ const (
 	ProbeTimeout = 10 * time.Second
 )
 
+// probeURL is what Probe requests: ProbeURL, a test hook.
+var probeURL = ProbeURL
+
 // ProbeTarget is an outbound (checked directly, routing rules do not apply)
 // or an inbound (checked the way an application uses it, through routing).
 type ProbeTarget struct {
@@ -128,7 +131,7 @@ func (r *Runner) Probe(ctx context.Context, target ProbeTarget) (time.Duration, 
 	defer cancel()
 	stop := context.AfterFunc(coreCtx, cancel) // the core stopped meanwhile
 	defer stop()
-	return probe(ctx, coreCtx, dialer, ProbeURL)
+	return probe(ctx, coreCtx, dialer, probeURL)
 }
 
 func probe(ctx, coreCtx context.Context, dialer N.Dialer, link string) (time.Duration, error) {
