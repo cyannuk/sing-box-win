@@ -147,10 +147,6 @@ make build    # → dist/sing-box-win.exe
 make test     # unit-тесты импорта, генерации профилей и буфера логов
 ```
 
-Ядро берётся с GitHub: `go.mod` подменяет `github.com/sagernet/sing-box` на форк [cyannuk/sing-box-lx](https://github.com/cyannuk/sing-box-lx), ветка `lx-log-platform-writer`. Это `Leadaxe/sing-box-lx` плюс интерфейсы `log.PlatformColorWriter` и `log.PlatformTimestampWriter`, без которых приложение не соберётся. Соседний каталог `../sing-box-lx` для сборки не нужен.
-
-`go.mod` также повторяет `replace` четырёх форк-сабмодулей `sing-box-lx`, потому что Go не применяет `replace` из go.mod зависимости. Без них молча собрались бы upstream-версии — без AmneziaWG и без исправлений sing-tun, gvisor и utls. Эти модули берутся с GitHub (`Leadaxe/wireguard-go-awg2-lx`, `sing-tun-lx`, `gvisor-lx`, `utls-lx`) на тех же коммитах, на которые указывает `sing-box-lx/submodules`. Выгружать сабмодули не нужно. При обновлении `sing-box-lx` версии в `go.mod` нужно обновить вместе с ним.
-
 ## Устройство
 
 | Пакет | Назначение |
@@ -170,9 +166,9 @@ Copyright © 2026 Constantine Y
 
 Это свободная программа: её можно распространять и изменять на условиях [GNU General Public License](LICENSE) версии 3 или (по вашему выбору) любой более поздней версии, опубликованной Free Software Foundation (`GPL-3.0-or-later`). Программа распространяется без каких-либо гарантий.
 
-Ядро [sing-box](https://github.com/SagerNet/sing-box) / [sing-box-lx](https://github.com/Leadaxe/sing-box-lx) встроено в exe как библиотека и тоже распространяется по GPL-3.0-or-later. Его лицензия содержит дополнительное условие: производные работы не могут использовать название sing-box или подразумевать связь с ним без согласия автора.
+Ядро [sing-box](https://github.com/SagerNet/sing-box) / [sing-box-lx](https://github.com/Leadaxe/sing-box-lx) распространяется по GPL-3.0-or-later.
 
-Сторонние компоненты, входящие в exe:
+Сторонние компоненты:
 
 | Компонент | Лицензия |
 |---|---|

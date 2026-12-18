@@ -2,3 +2,4 @@ dist/
 *.syso
 *.db
 *.exe
+*plan.md
