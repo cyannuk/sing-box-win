@@ -65,6 +65,12 @@ type App struct {
 	probeGeneration uint64
 	probeResults    map[string]error // last round: tag → nil when reachable
 	probeWarned     bool             // skipped check_* tags were logged
+
+	// latency and speed checks from the menu (speed_windows.go), one at a time
+	speedCancel     context.CancelFunc
+	speedGeneration uint64
+	speedJob        string // what runs, for «Остановить»
+	speedStatus     string // progress for the tooltip
 }
 
 func New(store *profile.Store, opts Options) *App {
@@ -199,6 +205,7 @@ func (a *App) onState(state core.State, profile string, err error) {
 	} else {
 		a.stopProbe()
 	}
+	a.stopSpeed() // a check is tied to the core instance it started on
 	if err != nil {
 		a.lastError = err
 		a.tray.Notify("Не удалось запустить «"+profile+"»", err.Error(), true)
@@ -237,6 +244,9 @@ func (a *App) updateTray() {
 		} else if len(failed) > 1 {
 			kind = icon.Failed
 			tip += "\nнедоступны: «" + strings.Join(failed, "», «") + "»"
+		}
+		if a.speedStatus != "" {
+			tip += "\nПроверка: " + a.speedStatus
 		}
 	default:
 		if a.lastError != nil {

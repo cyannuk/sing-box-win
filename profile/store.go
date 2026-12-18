@@ -174,6 +174,10 @@ type Settings struct {
 	// CheckInbound lists inbounds (mixed, tun with auto_route) checked the
 	// way an application uses them, so routing rules apply.
 	CheckInbound StringList `json:"check_inbound,omitempty"`
+	// SpeedTestConfigURL is the networkquality configuration (Apple's format)
+	// of the speed test; empty means Apple's servers. Edited by hand, re-read
+	// before each test.
+	SpeedTestConfigURL string `json:"speed_test_config_url,omitempty"`
 }
 
 // StringList is a JSON array of strings that also accepts a single string.

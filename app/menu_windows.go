@@ -23,9 +23,12 @@ const (
 	cmdStartOnLaunch
 	cmdExit
 	cmdRestart
+	cmdLatencyAll
+	cmdSpeedStop
 
 	cmdProfileBase = 1000
 	cmdReplaceBase = 2000
+	cmdSpeedBase   = 3000
 )
 
 func flagIf(condition bool, flag uint32) uint32 {
@@ -70,6 +73,7 @@ func (a *App) showMenu() {
 		}
 		appendMenu(menu, mfString|flagIf(busy || a.settings.LastProfile == "", mfGrayed), cmdToggle, label)
 	}
+	speed := a.speedMenu(menu)
 
 	profiles, _ := win.CreatePopupMenu() // owned by menu, destroyed with it
 	if len(names) == 0 {
@@ -102,10 +106,10 @@ func (a *App) showMenu() {
 	hWnd.SetForegroundWindow() // otherwise the menu does not close on outside clicks
 	cmd, _ := menu.TrackPopupMenu(co.TPM_RETURNCMD|co.TPM_NONOTIFY|co.TPM_RIGHTBUTTON|align, x, y, hWnd)
 	_ = hWnd.PostMessage(co.WM_NULL, 0, 0)
-	a.command(cmd, names, current, nodes)
+	a.command(cmd, names, current, nodes, speed)
 }
 
-func (a *App) command(cmd int, names []string, current string, nodes []profile.Node) {
+func (a *App) command(cmd int, names []string, current string, nodes []profile.Node, speed []core.SpeedTarget) {
 	switch {
 	case cmd == 0:
 	case cmd >= cmdProfileBase && cmd-cmdProfileBase < len(names):
@@ -116,6 +120,12 @@ func (a *App) command(cmd int, names []string, current string, nodes []profile.N
 		a.startProfile(name)
 	case cmd >= cmdReplaceBase && cmd-cmdReplaceBase < len(nodes):
 		a.replaceNode(current, nodes[cmd-cmdReplaceBase].Tag)
+	case cmd >= cmdSpeedBase && cmd-cmdSpeedBase < len(speed):
+		a.speedTest(speed[cmd-cmdSpeedBase])
+	case cmd == cmdLatencyAll:
+		a.latencyAll(speed)
+	case cmd == cmdSpeedStop:
+		a.stopSpeed()
 	case cmd == cmdToggle:
 		a.toggle()
 	case cmd == cmdRestart:
