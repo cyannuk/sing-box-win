@@ -12,6 +12,7 @@ import (
 	"github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/dns/transport"
 	"github.com/sagernet/sing-box/dns/transport/fakeip"
+	"github.com/sagernet/sing-box/dns/transport/group"
 	"github.com/sagernet/sing-box/dns/transport/hosts"
 	"github.com/sagernet/sing-box/dns/transport/local"
 	"github.com/sagernet/sing-box/dns/transport/quic"
@@ -73,6 +74,7 @@ func dnsTransportRegistry() *dns.TransportRegistry {
 	hosts.RegisterTransport(registry)
 	local.RegisterTransport(registry)
 	fakeip.RegisterTransport(registry)
+	group.RegisterTransport(registry)     // "group": several servers behind one tag, failover (lx)
 	quic.RegisterTransport(registry)      // "quic": DNS over QUIC (with_quic)
 	quic.RegisterHTTP3Transport(registry) // "h3": DNS over HTTP/3 (with_quic)
 	return registry

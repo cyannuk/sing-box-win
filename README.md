@@ -9,7 +9,7 @@
 | inbounds | `tun`, `mixed`, `direct` |
 | endpoints | `wireguard`, включая AmneziaWG 1.x / 2.0 / 3.x |
 | outbounds | `direct`, `block`, `vless` (TLS, REALITY, uTLS; транспорты ws / grpc / http / httpupgrade / xhttp; VLESS `encryption`), `ssh` |
-| DNS | `local`, `udp`, `tcp`, `tls`, `https`, `quic` (DoQ), `h3` (DoH3), `hosts`, `fakeip`; DNS-правила, в т.ч. `evaluate` и `match_response` |
+| DNS | `local`, `udp`, `tcp`, `tls`, `https`, `quic` (DoQ), `h3` (DoH3), `hosts`, `fakeip`, `group` (несколько серверов под одним тегом с переключением при отказе); DNS-правила, в т.ч. `evaluate` и `match_response` |
 | маршрутизация | route rules, `rule_set` (local / remote `.srs`) |
 
 Профиль с любым другим типом не запустится, а в уведомлении будет ошибка `unknown ... type`.
