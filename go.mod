@@ -2,28 +2,23 @@ module github.com/cyannuk/sing-box-win
 
 go 1.26.0
 
-require github.com/sagernet/sing-box v1.14.9-lx.56.0.20261215084821-7a7333e9d082
+require github.com/sagernet/sing-box v1.14.10-lx.59
 
-// The core is sing-box-lx from the cyannuk/sing-box-lx fork (branch
-// lx-log-platform-writer: log.PlatformColorWriter/PlatformTimestampWriter on
-// top of Leadaxe/sing-box-lx). Go ignores replace directives of
-// dependencies, so the four fork submodules sing-box-lx replaces must be
-// replaced here as well, otherwise upstream versions (without AWG, the sing-tun
-// and gvisor fixes, utls-lx) are silently linked in. They are pinned to the
-// same Leadaxe/*-lx commits as sing-box-lx/submodules; update them together.
-replace github.com/sagernet/sing-box => github.com/cyannuk/sing-box-lx v1.14.9-lx.56.0.20261215084821-7a7333e9d082
+replace github.com/sagernet/sing-box => github.com/Leadaxe/sing-box-lx v1.14.10-lx.59
 
-replace github.com/sagernet/wireguard-go => github.com/Leadaxe/wireguard-go-awg2-lx v0.0.0-20261213194727-2a1d5c99382c
+replace github.com/sagernet/wireguard-go => github.com/Leadaxe/wireguard-go-awg2-lx v0.0.0-20261220234514-2774bcedfa0e
 
-replace github.com/sagernet/sing-tun => github.com/Leadaxe/sing-tun-lx v0.0.0-20261213194651-475c580afdc9
+replace github.com/sagernet/sing-tun => github.com/Leadaxe/sing-tun-lx v0.0.0-20261219165116-382ff0baf83f
 
 replace github.com/sagernet/gvisor => github.com/Leadaxe/gvisor-lx v0.0.0-20260805115331-117243aa02fa
 
 replace github.com/metacubex/utls => github.com/Leadaxe/utls-lx v1.8.8-0.20261114124401-5b1d579d1486
 
+replace github.com/sagernet/sing-quic => github.com/Leadaxe/sing-quic-lx v0.0.0-20261220222225-39411bc86807
+
 require (
 	github.com/rodrigocfd/windigo v0.2.7
-	github.com/sagernet/sing v0.9.7-0.20261213143948-a04fd3e97e84
+	github.com/sagernet/sing v0.9.7-0.20261215065025-7151e5119da6
 	github.com/tc-hib/winres v0.3.1
 	golang.org/x/crypto v0.58.0
 	golang.org/x/sys v0.49.0
@@ -71,8 +66,8 @@ require (
 	github.com/sagernet/sing-mux v0.3.10-0.20261130041420-bc4e03cf6f04 // indirect
 	github.com/sagernet/sing-quic v0.7.2-0.20261207120018-a512d1004402 // indirect
 	github.com/sagernet/sing-snell v0.0.0-20261130040758-408285b2f496 // indirect
-	github.com/sagernet/sing-tun v0.9.7-0.20261213145835-f9322412d883 // indirect
-	github.com/sagernet/sing-usbip v0.0.0-20261213125708-20ca06a085d0 // indirect
+	github.com/sagernet/sing-tun v0.9.7-0.20261215065133-72d5a0b1f096 // indirect
+	github.com/sagernet/sing-usbip v0.0.0-20261215065319-9b98aa2e5327 // indirect
 	github.com/sagernet/sing-vmess v0.2.9-0.20261130040717-f97239c0f17e // indirect
 	github.com/sagernet/smux v1.5.50-sing-box-mod.1 // indirect
 	github.com/sagernet/wireguard-go v0.0.8-0.20261213132849-e688beddfd07 // indirect

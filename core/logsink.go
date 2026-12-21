@@ -1,6 +1,7 @@
 package core
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -9,7 +10,7 @@ import (
 )
 
 // LogBuffer keeps the last lines of the core log. Readers poll it with
-// Since, so the core never blocks on the UI. It implements log.PlatformWriter.
+// Since, so the core never blocks on the UI. It implements log.PlatformEntryWriter.
 type LogBuffer struct {
 	mu    sync.Mutex
 	lines []string
@@ -34,6 +35,8 @@ func (b *LogBuffer) SetLevel(level log.Level) {
 	b.mu.Unlock()
 }
 
+// WriteMessage takes a line already formatted by the core. The core calls it
+// only for writers without WriteLogEntry, so here it serves direct callers.
 func (b *LogBuffer) WriteMessage(level log.Level, message string) {
 	b.mu.Lock()
 	if level > b.level {
@@ -44,13 +47,39 @@ func (b *LogBuffer) WriteMessage(level log.Level, message string) {
 	b.mu.Unlock()
 }
 
-// DisableColors makes the core format lines for the buffer without ANSI
-// colors (log.PlatformColorWriter).
-func (b *LogBuffer) DisableColors() bool { return true }
+// WriteLogEntry formats a core line without ANSI colors and with the local
+// time of the event: "15:04:05 INFO [12 3ms] router: message"
+// (log.PlatformEntryWriter).
+func (b *LogBuffer) WriteLogEntry(entry log.PlatformEntry) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if entry.Level > b.level {
+		return
+	}
+	b.appendLocked(formatEntry(entry, time.Now()))
+}
 
-// TimestampFormat makes the core prefix lines for the buffer with the local
-// time of the event (log.PlatformTimestampWriter).
-func (b *LogBuffer) TimestampFormat() string { return TimestampLayout }
+func formatEntry(entry log.PlatformEntry, now time.Time) string {
+	var builder strings.Builder
+	builder.Grow(len(entry.Tag) + len(entry.Message) + 40)
+	builder.WriteString(entry.Time.Local().Format(TimestampLayout))
+	builder.WriteByte(' ')
+	builder.WriteString(strings.ToUpper(log.FormatLevel(entry.Level)))
+	builder.WriteByte(' ')
+	if entry.ConnectionID != 0 {
+		builder.WriteByte('[')
+		builder.WriteString(strconv.FormatUint(uint64(entry.ConnectionID), 10))
+		builder.WriteByte(' ')
+		builder.WriteString(log.FormatDuration(now.Sub(entry.ConnectionStart)))
+		builder.WriteString("] ")
+	}
+	if entry.Tag != "" {
+		builder.WriteString(entry.Tag)
+		builder.WriteString(": ")
+	}
+	builder.WriteString(entry.Message)
+	return builder.String()
+}
 
 // Append adds an application (non-core) line, stamped like core lines.
 func (b *LogBuffer) Append(line string) {
@@ -103,7 +132,4 @@ func (b *LogBuffer) Clear() {
 	b.mu.Unlock()
 }
 
-var (
-	_ log.PlatformColorWriter     = (*LogBuffer)(nil)
-	_ log.PlatformTimestampWriter = (*LogBuffer)(nil)
-)
+var _ log.PlatformEntryWriter = (*LogBuffer)(nil)

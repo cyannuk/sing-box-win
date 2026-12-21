@@ -47,3 +47,23 @@ func TestAppendTimestamp(t *testing.T) {
 		t.Fatalf("%q", lines)
 	}
 }
+
+func TestWriteLogEntry(t *testing.T) {
+	b := NewLogBuffer(4)
+	at := time.Date(2026, 12, 21, 9, 5, 7, 0, time.Local)
+	b.WriteLogEntry(log.PlatformEntry{Time: at, Level: log.LevelDebug, Message: "dropped by level"})
+	b.WriteLogEntry(log.PlatformEntry{Time: at, Level: log.LevelInfo, Message: "plain"})
+	b.WriteLogEntry(log.PlatformEntry{Time: at, Level: log.LevelWarn, Tag: "router", Message: "tagged"})
+	lines, _, _ := b.Since(0)
+	want := []string{"09:05:07 INFO plain", "09:05:07 WARN router: tagged"}
+	if !reflect.DeepEqual(lines, want) {
+		t.Fatalf("got %q", lines)
+	}
+	line := formatEntry(log.PlatformEntry{
+		Time: at, Level: log.LevelError, Tag: "outbound/vless[x]", Message: "eof",
+		ConnectionID: 42, ConnectionStart: at,
+	}, at.Add(15*time.Millisecond))
+	if line != "09:05:07 ERROR [42 15ms] outbound/vless[x]: eof" {
+		t.Fatalf("%q", line)
+	}
+}

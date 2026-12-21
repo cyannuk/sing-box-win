@@ -1,6 +1,6 @@
 # sing-box-win
 
-Клиент для Windows (windows/amd64), который живёт в трее. Ядро — [sing-box-lx](https://github.com/Leadaxe/sing-box-lx) (через форк [cyannuk/sing-box-lx](https://github.com/cyannuk/sing-box-lx)), встроено в exe как библиотека; GUI написан на [windigo](https://github.com/rodrigocfd/windigo). Отдельные `sing-box.exe` и `wintun.dll` не нужны: wintun встроен в sing-tun.
+Клиент для Windows (windows/amd64), который живёт в трее. Ядро — [sing-box-lx](https://github.com/Leadaxe/sing-box-lx), встроено в exe как библиотека; GUI написан на [windigo](https://github.com/rodrigocfd/windigo). Отдельные `sing-box.exe` и `wintun.dll` не нужны: wintun встроен в sing-tun.
 
 ## Что поддерживается
 
